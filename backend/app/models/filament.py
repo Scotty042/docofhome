@@ -18,7 +18,8 @@ class FilamentSpool(SQLModel, table=True):
     material: str = Field(max_length=100, index=True)
     variant: str = Field(default="", max_length=200)
     color_name: str = Field(default="", max_length=200)
-    color_hex: str = Field(default="#808080", max_length=9)
+    color_hex: str = Field(default="", max_length=9)
+    multicolor: bool = False
     shop_code: str = Field(default="", max_length=100)
     condition: str = Field(default="sealed", max_length=20)
     initial_g: float | None = None

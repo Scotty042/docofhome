@@ -6,6 +6,8 @@ import source from './FilamentPage.vue?raw'
 import { emptySpool, editableSpool, emptyFilamentConfig, editableFilamentConfig } from '../types/filament'
 import type { FilamentSpool } from '../types/filament'
 import { filamentApi } from '../services/filamentApi'
+import { filamentPlaceCode, planFilamentRacks } from '../services/filamentRack'
+import { validFilamentHex } from '../services/filamentPresentation'
 
 function page() {
   let script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)![1]
@@ -13,16 +15,17 @@ function page() {
   for (const statement of [...ast.statements].reverse()) if (ts.isImportDeclaration(statement)) script = script.slice(0,statement.pos) + script.slice(statement.end)
   const config = { ...emptyFilamentConfig(), token_configured: false, last_sync: null, last_error: null, last_mqtt: null, mqtt_error: null }
   const storeImage = vi.fn(async (id: string) => ({id, image_url: '/local-image.png'})), create = vi.fn(async () => ({})), loginApi = vi.fn(async () => ({ connected: true, verification_required: false }))
+  const update = vi.fn(async (id: string, data: object) => ({ ...data, id, archived_at: null }))
   let leave = () => true
   const sandbox = { Error, ref, computed, watch() {}, onMounted() {}, onBeforeUnmount() {}, onBeforeRouteLeave(fn: () => boolean) { leave = fn }, useRoute: () => ({ params: {} }),
     window: { addEventListener() {},removeEventListener() {},confirm:vi.fn(() => false) },
-    emptySpool,editableSpool,emptyFilamentConfig,editableFilamentConfig,
-    filamentApi: { create,storeImage,login:loginApi,list:async () => [],slots:async () => [],settings:async () => config }, locationApi: {} }
+    emptySpool,editableSpool,emptyFilamentConfig,editableFilamentConfig,filamentPlaceCode,validFilamentHex,
+    filamentApi: { create,update,storeImage,login:loginApi,list:async () => [],slots:async () => [],settings:async () => config }, locationApi: {} }
   vm.createContext(sandbox)
   const compiled=ts.transpileModule(script,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText
-  const state=vm.runInContext(compiled+'\n({ form, items, material, manufacturer, archive, reorder, visible, loading, savedConfig, config, dirty, open, save, login, connect, unload, fillStoreImages, imageIssues, detail, error, showDetail, detailError, detailInfo, storeImage })',sandbox)
+  const state=vm.runInContext(compiled+'\n({ form, colorHexError, items, material, manufacturer, archive, reorder, visible, loading, savedConfig, config, dirty, open, save, login, connect, unload, fillStoreImages, imageIssues, detail, error, showDetail, detailError, detailInfo, storeImage })',sandbox)
   state.loading.value=false; state.savedConfig.value=JSON.stringify(state.config.value)
-  return {state,create,storeImage,loginApi,leave:() => leave()}
+  return {state,create,update,storeImage,loginApi,leave:() => leave()}
 }
 
 describe('filament collection',() => {
@@ -41,6 +44,30 @@ describe('filament collection',() => {
     const {state,create}=page(); state.open(); state.form.value.remaining_g=0
     await state.save()
     expect(create).toHaveBeenCalledWith(expect.objectContaining({remaining_g:0,initial_g:null}))
+  })
+  it('accepts empty or hidden hex and rejects an invalid visible hex', async () => {
+    const { state, create } = page()
+    state.open()
+    state.form.value.color_hex = 'rot'
+    expect(state.colorHexError.value).toContain('#3A78B4')
+    await state.save()
+    expect(create).not.toHaveBeenCalled()
+    state.form.value.multicolor = true
+    state.form.value.color_name = 'Rot / Blau'
+    await state.save()
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ color_hex: '', multicolor: true, color_name: 'Rot / Blau' }))
+  })
+  it('moves a saved role immediately and leaves its separate room assignment intact', async () => {
+    const { state, update } = page()
+    const row = { ...emptySpool(), id: 'moved', storage_note: 'R3-E7-P1', location_id: 'room', archived_at: null }
+    state.items.value = [row]
+    state.open(row)
+    state.form.value.storage_note = '4/1/5'
+    await state.save()
+    expect(update).toHaveBeenCalledWith('moved', expect.objectContaining({ storage_note: '4/1/5', location_id: 'room' }))
+    const plan = planFilamentRacks(state.items.value)
+    expect(plan.racks[1].levels[1].slots[0].spools).toEqual([])
+    expect(plan.racks[2].levels[7].slots[4].spools[0].id).toBe('moved')
   })
   it('clears credentials after successful login without retaining a token in settings',async () => {
     const {state,loginApi}=page(); state.login.value={account:'user@example.invalid',password:'secret',code:'',access_token:''}

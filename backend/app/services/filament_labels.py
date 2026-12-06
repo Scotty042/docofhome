@@ -21,9 +21,10 @@ from app.services.filament import FilamentService
 
 def font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     for path in (
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/System/Library/Fonts/Supplemental/Arial.ttf",
-        "DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+        "C:/Windows/Fonts/arialbd.ttf",
+        "DejaVuSans-Bold.ttf",
     ):
         try:
             return ImageFont.truetype(path, size)
@@ -37,41 +38,47 @@ def label_image(spool: FilamentSpool, base_url: str) -> Image.Image:
     draw = ImageDraw.Draw(image)
 
     def fit(
-        text: str, width: int, start: int = 24
+        text: str, width: int, start: int
     ) -> tuple[str, ImageFont.FreeTypeFont | ImageFont.ImageFont]:
-        text = text.replace("\n", " ")
+        text = " ".join(text.split())
         size = start
-        while size > 12 and draw.textlength(text, font=font(size)) > width:
+        face = font(size)
+        while size > 20 and draw.textlength(text, font=face) > width:
             size -= 1
-        if draw.textlength(text, font=font(size)) > width:
-            while text and draw.textlength(text + "...", font=font(size)) > width:
+            face = font(size)
+        if draw.textlength(text, font=face) > width:
+            while text and draw.textlength(text + "...", font=face) > width:
                 text = text[:-1]
             text += "..."
-        return text, font(size)
+        return text, face
 
-    for y, text in ((12, f"{spool.manufacturer} · {spool.material}"), (45, spool.variant)):
-        text, face = fit(text, 444, 24)
-        draw.text((14, y), text, font=face, fill="black")
-    words = spool.color_name.split()
+    for y, text in ((8, f"{spool.manufacturer} · {spool.material}"), (49, spool.variant)):
+        text, face = fit(text.strip(" ·"), 444, 34)
+        draw.text((14, y), text, font=face, fill="black", anchor="lt")
+    color = spool.color_name or ("Mehrfarbig" if spool.multicolor else spool.color_hex)
+    words = color.split()
     lines = []
     line = ""
+    color_face = font(32)
     for word in words:
         candidate = (line + " " + word).strip()
-        if draw.textlength(candidate, font=font(23)) > 220 and line:
+        if draw.textlength(candidate, font=color_face) > 222 and line:
             lines.append(line)
             line = word
         else:
             line = candidate
     if line:
         lines.append(line)
-    for n, line in enumerate(lines[:3]):
-        text, face = fit(line, 220, 23)
-        draw.text((14, 100 + n * 30), text, font=face, fill="black")
-    text, face = fit(f"Shop: {spool.shop_code or '-'}", 220, 20)
-    draw.text((14, 224), text, font=face, fill="black")
-    text, face = fit(spool.label_code, 220, 23)
-    draw.text((14, 275), text, font=face, fill="black")
-    draw.text((14, 322), "DocOfHome", font=font(16), fill="black")
+    if len(lines) > 3:
+        lines[2:] = [" ".join(lines[2:])]
+    for n, line in enumerate(lines):
+        text, face = fit(line, 222, 32)
+        draw.text((14, 108 + n * 37), text, font=face, fill="black", anchor="lt")
+    text, face = fit(f"Shop: {spool.shop_code or '-'}", 222, 29)
+    draw.text((14, 231), text, font=face, fill="black", anchor="lt")
+    text, face = fit(spool.label_code, 222, 29)
+    draw.text((14, 273), text, font=face, fill="black", anchor="lt")
+    draw.text((14, 321), "DocOfHome", font=font(22), fill="black", anchor="lt")
     qr = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=5, border=4)
     qr.add_data(f"{base_url}/filament/{spool.id}")
     qr.make(fit=True)

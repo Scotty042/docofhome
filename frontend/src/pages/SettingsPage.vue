@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 
 import ModuleSettingsCard from '../components/ModuleSettingsCard.vue'
+import { appearanceOptions } from '../config/appearance'
 import { immichApi } from '../services/immichApi'
 import { validateIntegrationUrl } from '../services/integrationValidation'
 import { settingsApi } from '../services/settingsApi'
@@ -321,7 +322,7 @@ async function testIntegration(kind: IntegrationKind) {
               <v-select
                 v-model="form.theme"
                 label="Design"
-                :items="[{ title: 'Dark Mode', value: 'dark' }, { title: 'Light Mode', value: 'light' }]"
+                :items="appearanceOptions"
                 hint="Ändert nur die Darstellung, nicht die gespeicherten Inhalte."
                 persistent-hint
               />

@@ -1,11 +1,11 @@
 {
   "name": "DocOfHome",
-  "version": "1.11.2",
-  "base_version": "1.11.1",
+  "version": "1.12.0",
+  "base_version": "1.11.2",
   "repository": "https://github.com/Scotty042/docofhome",
   "releases": "https://github.com/Scotty042/docofhome/releases",
   "issues": "https://github.com/Scotty042/docofhome/issues",
   "release_notes": "PROJECT_HISTORY.md",
-  "alembic_head": "0063",
-  "built_on": "2026-11-23"
+  "alembic_head": "0064",
+  "built_on": "2026-12-06"
 }

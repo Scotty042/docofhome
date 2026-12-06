@@ -5,6 +5,7 @@ import { useDisplay, useTheme } from 'vuetify'
 import GlobalNotifications from './components/GlobalNotifications.vue'
 import GlobalSearch from './components/GlobalSearch.vue'
 import SupportFooter from './components/SupportFooter'
+import { appearanceName } from './config/appearance'
 import { APP_NAME, APP_SLOGAN } from './config/branding'
 import { enabledNavigation, navigationGroupForPath } from './config/navigation'
 import { useSettingsStore } from './stores/settings'
@@ -42,7 +43,7 @@ watch(() => route.path, path => {
   if (!mdAndUp.value) drawerOpen.value = false
 }, { immediate: true })
 watch(() => settings.configuration?.theme, preference => {
-  theme.global.name.value = preference === 'dark' ? 'jarvisDark' : 'jarvisLight'
+  theme.global.name.value = appearanceName(preference)
 }, { immediate: true })
 onMounted(async () => {
   if (settings.setupComplete && !settings.configuration) {

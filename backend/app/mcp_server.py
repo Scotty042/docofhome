@@ -593,6 +593,8 @@ def search_filament_spools(
 ) -> dict[str, Any]:
     """Sucht Rollen mit kombinierbaren Filtern. archive: active/archived/all.
 
+    query findet auch Lagerhinweise. Ein gültiger Regalcode findet beide Schreibweisen
+    für denselben Platz (z. B. R3-E7-P1 und 3/7/1).
     Material/Farbe allein sind keine physische Identität. Vor Anlegen nach RFID
     und Rollen-ID prüfen. Bei has_more mit next_offset weiterlesen.
     """
@@ -627,7 +629,8 @@ def save_filament_spool(data: dict[str, Any], spool_id: str | None = None) -> di
     """Legt eine manuelle Rolle an oder ändert nur übergebene Felder.
 
     Neu: material erforderlich. Felder: manufacturer, material, variant, color_name,
-    color_hex (#RRGGBB), shop_code, condition (sealed/open), initial_g, remaining_g,
+    color_hex (optional, z. B. #RRGGBB), multicolor (Boolean), shop_code,
+    condition (sealed/open), initial_g, remaining_g,
     remaining_percent, location_id, storage_note, reorder, reorder_note, notes,
     image_url, rfid. Nicht übergebene Werte bleiben bei Änderungen erhalten.
     Cloud-ID, Archiv und technische Zuordnungen sind nicht hier veränderbar.

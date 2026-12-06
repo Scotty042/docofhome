@@ -45,6 +45,8 @@ class ModuleKey(StrEnum):
 class ThemePreference(StrEnum):
     DARK = "dark"
     LIGHT = "light"
+    BLUE_LIGHT = "blue-light"
+    BLUE_DARK = "blue-dark"
 
 
 class Language(StrEnum):

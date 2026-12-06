@@ -12,7 +12,8 @@ class SpoolWrite(BaseModel):
     material: str = Field(min_length=1, max_length=100)
     variant: str = Field(default="", max_length=200)
     color_name: str = Field(default="", max_length=200)
-    color_hex: str = Field(default="#808080", pattern=r"^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$")
+    color_hex: str = ""
+    multicolor: bool = False
     shop_code: str = Field(default="", max_length=100)
     condition: Literal["sealed", "open"] = "sealed"
     initial_g: float | None = Field(default=None, ge=0, le=100000, allow_inf_nan=False)
@@ -32,6 +33,17 @@ class SpoolWrite(BaseModel):
     @classmethod
     def stripped(cls, value: object) -> object:
         return value.strip() if isinstance(value, str) else value
+
+    @field_validator("color_hex", mode="before")
+    @classmethod
+    def optional_hex(cls, value: object) -> object:
+        if value is None:
+            return ""
+        if isinstance(value, str):
+            value = value.strip()
+            if value and not re.fullmatch(r"#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?", value):
+                raise ValueError("Bitte einen Hex-Farbcode wie #3A78B4 eingeben oder das Feld leer lassen.")
+        return value
 
     @field_validator("rfid")
     @classmethod

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -151,8 +152,17 @@ class FilamentService:
                 if archive == "active"
                 else col(FilamentSpool.archived_at).is_not(None)
             )
-        if query.strip():
-            needle = f"%{query.strip()}%"
+        query = query.strip()
+        place = re.fullmatch(r"R([2-4])-E([1-8])-P([1-5])|([2-4])/([1-8])/([1-5])", query, re.I)
+        if place:
+            rack, level, position = place.groups()[:3] if place[1] else place.groups()[3:]
+            statement = statement.where(
+                func.upper(func.trim(FilamentSpool.storage_note, " \t\r\n")).in_(
+                    (f"R{rack}-E{level}-P{position}", f"{rack}/{level}/{position}")
+                )
+            )
+        elif query:
+            needle = f"%{query}%"
             statement = statement.where(
                 or_(
                     *[
@@ -166,6 +176,7 @@ class FilamentService:
                             FilamentSpool.variant,
                             FilamentSpool.rfid,
                             FilamentSpool.cloud_id,
+                            FilamentSpool.storage_note,
                         )
                     ]
                 )
@@ -222,7 +233,12 @@ class FilamentService:
         if row.image_url != data.image_url:
             row.image_verified = False
             row.image_source_url = None
-        for key, value in data.model_dump().items():
+        values = data.model_dump()
+        if spool_id:
+            for field in ("color_hex", "multicolor"):
+                if field not in data.model_fields_set:
+                    values.pop(field)
+        for key, value in values.items():
             setattr(row, key, value)
         row.updated_at = datetime.now(UTC)
         self.session.add(row)

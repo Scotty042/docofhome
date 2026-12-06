@@ -1,12 +1,15 @@
 # DocOfHome – Projektstatus
 
-Stand: 23. November 2026  
-Release: **1.11.2**  
-Alembic-Head: **`0063`**
+Stand: 6. Dezember 2026  
+Release: **1.12.0**  
+Alembic-Head: **`0064`**
 
 DocOfHome ist als selbst gehostete Hausdokumentation mit den Bereichen Assets, Elektro, Netzwerk, Verbrauch, Wartung, Kochbuch, Bilder, Dokumente und Dienste/Container aufgebaut. Die Module sind separat aktivierbar. Aktivierte Module bleiben in der gruppierten Navigation erreichbar; die Hauptmenü-Auswahl steuert den Schnellzugriff.
 
 ## Aktueller technischer Stand
+
+- Filament-Regalplan für R2–R4 mit 120 Plätzen, Lagerhinweis-Suche für beide Formate, optionalem Hex-Code und Mehrfarbig-Markierung. Migration `0064`.
+- Grün und Blau stehen jeweils in einem hellen und dunklen Design zur Auswahl.
 
 - Monatlicher CSV-Export mit eigenem Schalter, lokal und optional Nextcloud; Status, Downloads, Wiederholung und Backup/Wiederherstellung der Exporte.
 - Gruppierung nach Kunde als Checkbox, gemeinsame Tabellenüberschriften einmal je Tag.

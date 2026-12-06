@@ -84,6 +84,17 @@ def test_manual_manufacturers_filters_and_archival(session):
     assert service.search()["items"][0]["label_code"] == row.label_code
 
 
+def test_optional_hex_and_legacy_update_keep_multicolor(session):
+    service = FilamentService(session)
+    first = service.save(SpoolWrite(material="PLA", color_hex=" ", multicolor=True))
+    assert first.color_hex == "" and first.multicolor
+    edited = service.save(SpoolWrite(material="PLA", storage_note="R3-E7-P1"), first.id)
+    assert edited.multicolor and edited.storage_note == "R3-E7-P1"
+    assert SpoolWrite(material="PLA", color_hex="#AAbbCC80").color_hex == "#AAbbCC80"
+    with pytest.raises(ValueError, match="Bitte einen Hex-Farbcode"):
+        SpoolWrite(material="PLA", color_hex="red")
+
+
 def test_sync_preserves_local_fields_archive_and_missing_cloud(session):
     service = FilamentService(session)
     original = linked(service)
@@ -328,6 +339,7 @@ def test_real_mcp_crud_filters_archive_and_permissions(database):
                     "material": "ASA",
                     "reorder": True,
                     "remaining_g": 0,
+                    "multicolor": True,
                 }
             },
         )["item"]
@@ -335,9 +347,14 @@ def test_real_mcp_crud_filters_archive_and_permissions(database):
             client,
             token,
             "save_filament_spool",
-            {"spool_id": saved["id"], "data": {"reorder_note": "2 Refills"}},
+            {"spool_id": saved["id"], "data": {"reorder_note": "2 Refills", "storage_note": "3/7/1"}},
         )["item"]
         assert changed["remaining_g"] == 0 and changed["material"] == "ASA"
+        assert changed["multicolor"] and changed["color_hex"] == ""
+        assert changed["storage_note"] == "3/7/1"
+        for query in ("R3-E7-P1", "3/7/1"):
+            result = release_tests.call(client, token, "search_filament_spools", {"query": query})
+            assert result["total"] == 1 and result["items"][0]["id"] == saved["id"]
         FilamentService(session).save_config(FilamentConfig(public_url="https://home.example.test"))
         label = release_tests.call(
             client, token, "create_filament_labels", {"spool_ids": [saved["id"]]}
@@ -483,9 +500,46 @@ def test_migration_upgrade_downgrade_and_module_choices(tmp_path, monkeypatch):
     with sqlite3.connect(settings.database_path) as conn:
         assert conn.execute("SELECT COUNT(*) FROM filament_spools").fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM filament_slots").fetchone()[0] == 0
-        assert conn.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0063"
+        assert conn.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0064"
     command.downgrade(cfg, "0060")
     command.upgrade(cfg, "head")
+
+
+def test_multicolor_migration_preserves_storage_and_ams_binding(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    cfg = Config("alembic.ini")
+    command.upgrade(cfg, "0063")
+    with sqlite3.connect(settings.database_path) as conn:
+        conn.execute("""
+            INSERT INTO filament_spools (
+                id, label_code, manufacturer, material, variant, color_name, color_hex,
+                shop_code, condition, storage_note, reorder_note, cloud_product_code,
+                created_at, updated_at, reorder, image_verified, notes
+            ) VALUES (
+                'legacy', 'FIL-LEGACY', 'SUNLU', 'PLA', 'Silk', 'Rot', '#FF0000',
+                '', 'open', '3/7/1', '', '',
+                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0, 0, ''
+            )
+        """)
+        conn.execute("""
+            INSERT INTO filament_slots (
+                id, printer_serial, ams_id, slot_id, spool_id, material, color_hex,
+                occupied, manual_binding, observed_at
+            ) VALUES ('slot', 'PRINTER', '0', '0', 'legacy', 'PLA', '#FF0000', 1, 1, CURRENT_TIMESTAMP)
+        """)
+    command.upgrade(cfg, "0064")
+    with sqlite3.connect(settings.database_path) as conn:
+        row = conn.execute("SELECT storage_note, color_hex, multicolor FROM filament_spools")
+        assert row.fetchone() == ("3/7/1", "#FF0000", 0)
+        conn.execute("UPDATE filament_spools SET multicolor = 1")
+    command.downgrade(cfg, "0063")
+    with sqlite3.connect(settings.database_path) as conn:
+        assert conn.execute("SELECT storage_note FROM filament_spools").fetchone() == ("3/7/1",)
+        assert conn.execute("SELECT spool_id FROM filament_slots").fetchone() == ("legacy",)
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    command.upgrade(cfg, "0064")
+    with sqlite3.connect(settings.database_path) as conn:
+        assert conn.execute("SELECT multicolor FROM filament_spools").fetchone() == (0,)
 
 
 @pytest.mark.parametrize("jp_catalog_redirect", [False, True])

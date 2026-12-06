@@ -38,6 +38,42 @@ const vuetify = createVuetify({
   theme: {
     defaultTheme: 'jarvisLight',
     themes: {
+      jarvisBlueDark: {
+        dark: true,
+        colors: {
+          background: '#121c2a',
+          'on-background': '#e9f1fb',
+          'on-surface': '#e9f1fb',
+          'on-primary': '#142d4b',
+          'surface-variant': '#2b415a',
+          'on-surface-variant': '#dceafa',
+          surface: '#1b293c',
+          primary: '#a4cdff',
+          secondary: '#bacbe0',
+          success: '#a6c98b',
+          warning: '#eab67d',
+          error: '#ef9c91',
+          info: '#a5d6e8'
+        }
+      },
+      jarvisBlueLight: {
+        dark: false,
+        colors: {
+          background: '#f3f7fc',
+          'on-background': '#162b44',
+          'on-surface': '#162b44',
+          'on-primary': '#ffffff',
+          'surface-variant': '#dfeaf8',
+          'on-surface-variant': '#29486a',
+          surface: '#ffffff',
+          primary: '#285e9a',
+          secondary: '#506983',
+          success: '#477035',
+          warning: '#a55c22',
+          error: '#b44035',
+          info: '#396786'
+        }
+      },
       jarvisDark: {
         dark: true,
         colors: {

@@ -21,6 +21,27 @@ lassen sich kombinieren. Farbname, Shopcode, Rollen-ID, RFID und Cloud-ID werden
 über das Suchfeld gefunden. Menü ausblenden und Modul deaktivieren sind getrennt
 unter **Einstellungen → Module** möglich. Deaktivieren stoppt den automatischen Abgleich.
 
+## Regalplan und Farben
+
+Unter **Filament → Rollenbestand → Regalplan** stehen die drei hohen BILLY-Regale
+R2, R3 und R4. Ebene 8 liegt oben, auf jeder Ebene stehen Position 1 bis 5 von
+links nach rechts. Über **Liste** kommst du zurück zur bisherigen Bestandsansicht.
+
+Trage im Feld **Box / Regal / Lagerhinweis** einen Stellplatz wie `R3-E7-P1`
+oder `3/7/1` ein. Die Raumzuordnung im Feld **Lagerort** ist davon unabhängig.
+Beide Schreibweisen lassen sich auch über die Liste und per MCP suchen. Per MCP
+ändert `save_filament_spool` mit der Rollen-ID und `{"storage_note":"3/7/1"}`
+nur den übermittelten Lagerhinweis.
+
+Mit Maus oder Tabulatortaste erhältst du die Kurzinfo. Klick, Enter oder Antippen
+öffnet die Rollendetails. In einem mehrfach belegten Platz sind die Rollen einzeln
+aufrufbar. Die AMS-Markierung zeigt die bekannte Zuordnung aus dem letzten Abruf
+oder der Bambu Cloud. Archivierte Rollen belegen keinen Platz.
+
+Der Hex-Farbcode darf leer bleiben. Bei **Mehrfarbig** kannst du den Farbnamen
+weiter frei angeben, zum Beispiel „Rot / Blau“ oder „Regenbogen“. Ohne Rollenbild
+verwendet der Regalplan dafür eine neutrale mehrfarbige Spulenanzeige.
+
 ## Bambu Cloud verbinden
 
 1. Unter **Filament → Einstellungen** die Region global oder China auswählen.

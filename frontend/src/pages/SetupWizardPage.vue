@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useTheme } from 'vuetify'
+import { appearanceName, appearanceOptions, appearanceTitle } from '../config/appearance'
 
 import { validateIntegrationUrl } from '../services/integrationValidation'
 import { settingsApi } from '../services/settingsApi'
@@ -11,7 +12,8 @@ import { useSettingsStore } from '../stores/settings'
 import {
   createDefaultConfiguration,
   type IntegrationKind,
-  type IntegrationWrite
+  type IntegrationWrite,
+  type ThemePreference
 } from '../types/settings'
 
 type FormHandle = { validate: () => Promise<{ valid: boolean }> }
@@ -176,9 +178,9 @@ function skipIntegration() {
   void nextStep()
 }
 
-function selectTheme(preference: 'dark' | 'light') {
+function selectTheme(preference: ThemePreference) {
   configuration.value.theme = preference
-  theme.global.name.value = preference === 'light' ? 'jarvisLight' : 'jarvisDark'
+  theme.global.name.value = appearanceName(preference)
 }
 
 async function testCurrentIntegration() {
@@ -331,39 +333,16 @@ async function completeSetup() {
               <section class="step">
                 <v-icon icon="mdi-theme-light-dark" size="42" color="primary" class="mb-4" />
                 <h1>Design auswählen</h1>
-                <p class="step-lead">Dark Mode ist standardmäßig ausgewählt.</p>
                 <v-row>
-                  <v-col cols="12" sm="6">
-                    <v-card
-                      class="theme-choice"
-                      :class="{ selected: configuration.theme === 'dark' }"
-                      variant="outlined"
-                      tabindex="0"
-                      @click="selectTheme('dark')"
-                      @keydown.enter="selectTheme('dark')"
-                    >
-                      <v-card-text>
-                        <v-icon icon="mdi-weather-night" size="34" class="mb-3" />
-                        <h2>Dark Mode</h2>
-                        <p class="text-medium-emphasis">Ruhig, kontrastreich und vorausgewählt.</p>
-                      </v-card-text>
-                    </v-card>
-                  </v-col>
-                  <v-col cols="12" sm="6">
-                    <v-card
-                      class="theme-choice"
-                      :class="{ selected: configuration.theme === 'light' }"
-                      variant="outlined"
-                      tabindex="0"
-                      @click="selectTheme('light')"
-                      @keydown.enter="selectTheme('light')"
-                    >
-                      <v-card-text>
-                        <v-icon icon="mdi-white-balance-sunny" size="34" class="mb-3" />
-                        <h2>Light Mode</h2>
-                        <p class="text-medium-emphasis">Hell und klar für lichtreiche Umgebungen.</p>
-                      </v-card-text>
-                    </v-card>
+                  <v-col v-for="option in appearanceOptions" :key="option.value" cols="12" sm="6">
+                    <v-btn
+                      block
+                      size="large"
+                      :variant="configuration.theme === option.value ? 'tonal' : 'outlined'"
+                      :aria-pressed="configuration.theme === option.value"
+                      :prepend-icon="option.value.endsWith('dark') ? 'mdi-weather-night' : 'mdi-white-balance-sunny'"
+                      @click="selectTheme(option.value)"
+                    >{{ option.title }}</v-btn>
                   </v-col>
                 </v-row>
               </section>
@@ -491,7 +470,7 @@ async function completeSetup() {
                   <v-list-item prepend-icon="mdi-home-outline" title="Installation" :subtitle="configuration.installation_name" />
                   <v-list-item prepend-icon="mdi-translate" title="Sprache" :subtitle="configuration.language === 'de' ? 'Deutsch' : 'English'" />
                   <v-list-item prepend-icon="mdi-clock-outline" title="Zeitzone" :subtitle="configuration.timezone" />
-                  <v-list-item prepend-icon="mdi-theme-light-dark" title="Design" :subtitle="configuration.theme === 'dark' ? 'Dark Mode' : 'Light Mode'" />
+                  <v-list-item prepend-icon="mdi-theme-light-dark" title="Design" :subtitle="appearanceTitle(configuration.theme)" />
                 </v-list>
                 <v-divider class="my-3" />
                 <h2 class="text-subtitle-1 mb-2">Integrationen</h2>
@@ -602,8 +581,6 @@ async function completeSetup() {
 .step h1 { margin-bottom: 0.75rem; font-size: clamp(1.65rem, 4vw, 2.25rem); line-height: 1.15; }
 .step-lead { margin-bottom: 2rem; color: rgb(var(--v-theme-secondary)); font-size: 1.05rem; }
 .choice-group { max-width: 420px; }
-.theme-choice { height: 100%; cursor: pointer; transition: border-color 150ms, background 150ms; }
-.theme-choice.selected { border-color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.08); }
 
 @media (max-width: 600px) {
   .wizard-container { padding: 0; }
