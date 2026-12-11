@@ -168,9 +168,9 @@ def test_distribution_capacity_cannot_exclude_active_device(
     )
 
     assert too_few_rows.status_code == 409
-    assert "row 3" in too_few_rows.json()["detail"]
+    assert "Reihe 3" in too_few_rows.json()["detail"]
     assert too_few_modules.status_code == 409
-    assert "modules 20-21" in too_few_modules.json()["detail"]
+    assert "endet bei TE 21; verfügbar sind nur 20 TE" in too_few_modules.json()["detail"]
     assert exact_capacity.status_code == 200
     assert exact_capacity.json()["rows"] == 3
     assert exact_capacity.json()["modules_per_row"] == 21

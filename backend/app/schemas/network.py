@@ -73,7 +73,7 @@ def _optional_text(value: str | None) -> str | None:
     return normalized or None
 
 
-def _hostname(value: str | None) -> str | None:
+def normalize_hostname(value: str | None) -> str | None:
     normalized = _optional_text(value)
     if normalized is None:
         return None
@@ -113,7 +113,7 @@ class NetworkDeviceWrite(BaseModel):
     management_url: str | None = Field(default=None, max_length=1000)
     notes: str | None = None
 
-    _normalize_hostname = field_validator("hostname")(_hostname)
+    _normalize_hostname = field_validator("hostname")(normalize_hostname)
     _normalize_notes = field_validator("notes")(_optional_text)
 
     @field_validator("management_url")
@@ -299,7 +299,7 @@ class NetworkAddressWrite(BaseModel):
     def normalize_address(cls, value: str) -> str:
         return str(ip_address(value.strip()))
 
-    _normalize_hostname = field_validator("hostname")(_hostname)
+    _normalize_hostname = field_validator("hostname")(normalize_hostname)
     _normalize_notes = field_validator("notes")(_optional_text)
 
 

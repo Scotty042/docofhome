@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlmodel import Session, col, delete, select
+from sqlmodel import Session, col, select
 
 from app.electrical_phase_rail import (
     phase_rail_device_phases,
@@ -585,11 +585,12 @@ class PhaseRailConnectionService:
                 point.connection_id = replacement_id
             else:
                 point.deleted_at = now
-                self.session.exec(
-                    delete(SmartMeterMeasurementEntity).where(
+                for entity in self.session.exec(
+                    select(SmartMeterMeasurementEntity).where(
                         SmartMeterMeasurementEntity.measurement_point_id == point.id
                     )
-                )
+                ).all():
+                    self.session.delete(entity)
             point.updated_at = now
             self.session.add(point)
         connection.deleted_at = now

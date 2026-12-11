@@ -42,13 +42,18 @@ def test_calendar_recurrence_uses_last_available_february_day(session: Session) 
         title="Monatsende",
         due_at=datetime(2024, 1, 31, 12, tzinfo=UTC),
         recurrence_mode=RecurrenceMode.CALENDAR.value,
+        recurrence_interval=1,
+        recurrence_unit="months",
+        recurrence_basis="scheduled",
         calendar_months=1,
         calendar_day=31,
     )
-    next_due = service._next_calendar_due(record, datetime(2024, 2, 1, tzinfo=UTC))
+    next_due = service._next_recurrence_due(record, datetime(2024, 2, 1, tzinfo=UTC), record.due_at)
     assert next_due == datetime(2024, 2, 29, 12, tzinfo=UTC)
     record.due_at = next_due
-    following = service._next_calendar_due(record, datetime(2024, 3, 1, tzinfo=UTC))
+    following = service._next_recurrence_due(
+        record, datetime(2024, 3, 1, tzinfo=UTC), record.due_at
+    )
     # The local wall-clock time remains stable across the Europe/Berlin DST boundary.
     assert following == datetime(2024, 3, 31, 11, tzinfo=UTC)
 

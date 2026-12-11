@@ -374,7 +374,7 @@ def test_circuit_asset_assignments_are_searchable_and_historic(
     assert assigned.status_code == 201, assigned.text
     assert assigned.json()["asset_name"] == "Dishwasher"
     assert assigned.json()["asset_code"] == assignable["jarvis_code"]
-    assert assigned.json()["asset_type_name"] == "Electrical"
+    assert assigned.json()["asset_type_name"] == "Elektrische Verteilung"
     assert assigned.json()["location_name"] == "Technical room"
 
     duplicate = client.post(

@@ -2,6 +2,59 @@
 
 Diese Datei bündelt Changelog, Release Notes, Implementation Summaries, Release-Manifeste und Validierungsnotizen. Seit Version 1.7.14 werden keine separaten Dateien pro Release mehr angelegt.
 
+## 1.12.2 – 2026-12-11
+
+### Stabilität und Datenintegrität
+
+- Transaktionale SQLite-Migrationen: Historische Tabellenumbauten laufen auf einer separaten Verbindung mit vorübergehend ausgesetzter Fremdschlüsselprüfung. Vor dem Commit wird der gesamte Fremdschlüsselgraph geprüft; bei Fehlern wird die Migration zurückgerollt. Die normalen Anwendungsverbindungen behalten ihre Fremdschlüsselprüfung.
+- ORM-Definitionen für Home Assistant, Netzwerkschnittstellen und Smart-Meter-Messpunkte entsprechen den vorhandenen Datenbankschemata einschließlich der vorhandenen Indizes und Löschregeln. Der Alembic-Head bleibt `0065`; keine erneute Datenmigration nötig.
+- Die Übernahme einer beobachteten IP-Adresse funktioniert auch bei FRITZ!Box-Geräten mit einem ungültigen DNS-Namen. Der ursprüngliche Beobachtungswert bleibt erhalten; eine gültige dokumentierte Adresse bzw. ein gültiger Hostname wird nicht durch einen ungültigen Namen ersetzt.
+- Bereinigt werden fehlerhafte Testdaten (überlappende Schrankpositionen, fehlende Zähler-Capability und unvollständige Positionen), veraltete Lokalisierungs-/Revisionsannahmen sowie die Testdatenbank für parallele Home-Assistant-Abfragen. Die fachlichen Validierungen bleiben wirksam.
+
+## 1.12.1 – 2026-12-11
+
+### Zeiterfassung und kompakte Dialoge
+
+- Der Verlauf der Zeiterfassung startet mit dem Standardzeitraum „Heute“ und aktivierter Gruppierung nach Kunde. Beide Einstellungen bleiben in der laufenden Ansicht weiterhin änderbar.
+- Der Bearbeitungsdialog für Arbeitsläufe ist auf eine kompakte, zentrierte Breite begrenzt und scrollt bei geringer Bildschirmhöhe intern.
+- Bearbeitungs-, Durchführungs-, Historien-, Lebenslauf-, Paperless- und Anhangsdialoge unter Wartung & Aufgaben sind responsiv begrenzt, zentriert und intern scrollbar. Die Historie bleibt auch auf kleinen Bildschirmen ein Dialog statt einer erzwungenen Vollbildansicht.
+
+### Unveränderliche Änderungshistorie
+
+- Ursache für die leere globale Ansicht reproduziert: Arbeitslauf-IDs sind Zeichenketten, wurden bei der Historienabfrage jedoch fälschlich als UUID an SQLite übergeben. Dadurch konnte eine einzelne Zeiterfassungsänderung die gesamte Abfrage blockieren. Primärschlüssel werden nun abhängig vom Modelltyp aufgelöst; API-Fehler sind in der Oberfläche sichtbar.
+- Audit-Erfassung für ORM-basierte CRUD- und fachliche Aktionen korrigiert und erweitert. Anlegen, Ändern, Archivieren, Wiederherstellen, Löschen, Durchführen, Abbrechen und Wiederöffnen werden mit Zeit, Akteur, Quelle und fachlichen Vorher-/Nachher-Werten gespeichert. Auch Timer-Pause/-Ende und Smart-Meter-Zuordnungen laufen über die protokollierte ORM-Änderung.
+- REST-/UI-Zugriffe werden als Oberfläche/API, MCP-Zugriffe als MCP und interne Abläufe als System gekennzeichnet. Die lokale Einzelbenutzerinstallation besitzt keine persönliche Anmeldung; daher wird kein Benutzername erfunden.
+- Hart gelöschte Datensätze erhalten vor dem Löschen einen redigierten Snapshot. Zugangsdaten, Kennwörter, Tokens, API-Schlüssel, interne Integrationsadressen, Kontonamen, private Schlüssel und binäre Inhalte bleiben ausgeschlossen; verschachtelte JSON-Werte werden ebenfalls geprüft.
+- Datenbank-Trigger verhindern Änderungen und Löschungen vorhandener Audit-Ereignisse auch über direktes SQL. Es werden keine rückwirkenden Audit-Ereignisse für frühere, nicht protokollierte Aktionen erzeugt.
+- API-Filter für Objekt, Aktion, Akteur, Quelle, Zeitraum, Suche und Seitenausschnitt sowie entsprechende UI-Filter für Objekt, Aktion, Quelle und Datum ergänzt. Wartungs-/Aufgabenaktionen und MCP-Schreibzugriffe sind durch Regressionstests abgedeckt.
+
+### Individuelle Wiederholungsintervalle
+
+- Aufgaben, Wartungen und Termine können einmalig oder alle frei wählbaren Tage, Wochen, Monate oder Jahre wiederkehren. Die ursprüngliche Einheit bleibt erhalten und wird verständlich angezeigt.
+- Pro Eintrag ist wählbar, ob der Folgetermin ab der tatsächlichen Durchführung oder ab dem zuvor geplanten Termin berechnet wird. Fehlt bei der geplanten Variante ein Ausgangstermin, dient die tatsächliche Durchführung als sichere Basis.
+- Monats- und Jahresintervalle berücksichtigen unterschiedliche Monatslängen. Nach Abschluss bleibt ein wiederkehrender Eintrag offen, erhält den Folgetermin und bewahrt die vollständige Durchführungshistorie; einmalige Einträge werden abgeschlossen.
+- MCP-Lesen und -Anlegen unterstützen dieselben Intervalleinheiten, die Berechnungsbasis sowie Aufgaben und Wartungen. Bestehende MCP-Aufrufe bleiben kompatibel.
+
+### Migration und Update
+
+- Migration `0065` ergänzt semantische Wiederholungsfelder sowie Audit-Akteur und -Quelle. Bestehende Tages- und Kalenderintervalle werden verlustfrei übernommen; bestehende Historien- und Audit-Datensätze bleiben unverändert. Es findet ausdrücklich kein Audit-Backfill statt.
+- Die bisherigen Wiederholungsfelder bleiben für bestehende Wartungspläne und Exporte erhalten. Die neue Migration erweitert die Tabelle ohne Neuanlage oder Kopieren der bestehenden Einträge. Ein Downgrade erhält Einträge und Historien; Wiederholungen von Aufgaben sowie die neue explizite Berechnungsbasis und Audit-Metadaten entfallen, weil 1.12.0 sie nicht darstellen kann.
+- Vor dem Update ein vollständiges Backup des persistenten `data`-Ordners erstellen. Beim regulären Containerstart wird `alembic upgrade head` automatisch ausgeführt. Es wurde keine produktive Installation und keine Veröffentlichung vorgenommen.
+
+### Validierung
+
+- 257 Frontendtests in 72 Dateien, Vue-Typprüfung, Produktionsbuild und 290 MDI-Symbole erfolgreich.
+- 54 gezielte Backendtests (inklusive REST-/MCP-Audit, Zeiterfassung, Wiederholung, Kalendergrenzen und Historie) erfolgreich; zwei ältere Windows-inkompatible Backup-Tests wurden bei diesem gezielten Wiederholungslauf abgewählt.
+- Vollständiger Backend-Vergleich: Basis 1.12.0 mit 373 bestandenen/35 fehlgeschlagenen Tests; erster 1.12.1-Gesamtlauf mit 381 bestandenen/35 fehlgeschlagenen Tests. Dieselben 35 Tests, keine neue Fehleridentität. Die alte Kalenderprüfung wurde für die neue geplante Berechnungsbasis anschließend korrigiert und gezielt erfolgreich geprüft.
+- Frisches Alembic-Upgrade bis 0065 und 0064→0065→0064→0065 mit Bestandsdaten, Durchführungshistorie und neuen Aktionen erfolgreich. Der Gesamt-Schemaabgleich meldet in beiden Fassungen dieselben älteren Abweichungen.
+- Compose-YAML statisch geprüft. Docker und WSL sind auf dem Testrechner nicht installiert; kein Docker-Imagebuild oder Container-Ende-zu-Ende-Test ausgeführt. Der Gesamt-Quality-Gate ist deshalb nicht vollständig grün; Details in `AUDIT.md`.
+
+### Release-Manifest
+
+```json
+{"name":"DocOfHome","version":"1.12.1","base_version":"1.12.0","built_on":"2026-12-11","alembic_head":"0065","database_migration_required":true,"backup_format_version":2,"mcp_tools":59,"full_quality_gate_passed":false}
+```
+
 ## 1.11.2 – 2026-11-23
 
 ### Filament-Sammlung

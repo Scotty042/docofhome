@@ -10,6 +10,8 @@ from app import models  # noqa: F401
 from app.models.asset_engine import Asset, AssetType
 from app.schemas.knowledge import KnowledgeTargetType
 from app.schemas.work import (
+    RecurrenceBasis,
+    RecurrenceUnit,
     WorkCompletionWrite,
     WorkItemType,
     WorkItemWrite,
@@ -47,6 +49,81 @@ def test_recurring_maintenance_advances_and_keeps_history(work_session: Session)
     events = service.events(item.id)
     assert events[0].event_type == "completed"
     assert events[0].due_at_after == completed.due_at
+
+
+def test_recurring_task_uses_semantic_weeks_from_actual_completion(
+    work_session: Session,
+) -> None:
+    service = WorkService(work_session)
+    performed = datetime(2026, 12, 11, 12, tzinfo=UTC)
+    item = service.create(
+        WorkItemWrite(
+            item_type=WorkItemType.TASK,
+            activity_kind="appointment",
+            title="Drüsenkontrolle",
+            due_at=datetime(2026, 12, 10, 12, tzinfo=UTC),
+            recurrence_interval=3,
+            recurrence_unit=RecurrenceUnit.WEEKS,
+            recurrence_basis=RecurrenceBasis.COMPLETION,
+        )
+    )
+
+    completed = service.complete(item.id, WorkCompletionWrite(occurred_at=performed))
+
+    assert completed.status == WorkStatus.OPEN
+    assert completed.recurrence_interval == 3
+    assert completed.recurrence_unit == RecurrenceUnit.WEEKS
+    assert completed.due_at == datetime(2027, 1, 1, 12, tzinfo=UTC)
+    assert service.history(item.id).stats.count == 1
+
+
+def test_monthly_plan_can_advance_from_planned_date_and_clamps_month_end(
+    work_session: Session,
+) -> None:
+    service = WorkService(work_session)
+    item = service.create(
+        WorkItemWrite(
+            item_type=WorkItemType.MAINTENANCE,
+            title="Entwurmung",
+            due_at=datetime(2027, 1, 31, 11, tzinfo=UTC),
+            recurrence_interval=1,
+            recurrence_unit=RecurrenceUnit.MONTHS,
+            recurrence_basis=RecurrenceBasis.SCHEDULED,
+        )
+    )
+
+    completed = service.complete(
+        item.id,
+        WorkCompletionWrite(occurred_at=datetime(2027, 2, 5, 11, tzinfo=UTC)),
+    )
+
+    assert completed.due_at is not None
+    assert completed.due_at.astimezone(ZoneInfo("Europe/Berlin")).date().isoformat() == "2027-02-28"
+    event = service.history(item.id).entries[0]
+    assert event.due_at_before is not None
+    assert event.due_at_after == completed.due_at
+    completed = service.complete(
+        item.id,
+        WorkCompletionWrite(occurred_at=datetime(2027, 2, 28, 11, tzinfo=UTC)),
+    )
+    assert completed.due_at is not None
+    assert completed.due_at.astimezone(ZoneInfo("Europe/Berlin")).date().isoformat() == "2027-03-31"
+    assert service.history(item.id).stats.count == 2
+
+
+def test_recurrence_edit_keeps_history_and_can_become_one_off(work_session: Session) -> None:
+    service = WorkService(work_session)
+    plan = WorkItemWrite(item_type="task", title="Prüfung", recurrence_interval=1,
+                         recurrence_unit="years", recurrence_basis="completion")
+    item = service.create(plan)
+    completed = service.complete(
+        item.id, WorkCompletionWrite(occurred_at=datetime(2028, 2, 29, 12, tzinfo=UTC))
+    )
+    assert completed.due_at == datetime(2029, 2, 28, 12, tzinfo=UTC)
+    service.update(item.id, WorkItemWrite(item_type="task", title="Prüfung"))
+    result = service.complete(item.id, WorkCompletionWrite())
+    assert result.status == WorkStatus.COMPLETED
+    assert service.history(item.id).stats.count == 2
 
 
 def test_one_off_task_is_completed_and_summary_counts_overdue(work_session: Session) -> None:

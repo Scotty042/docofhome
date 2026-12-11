@@ -62,7 +62,9 @@ from app.schemas.network import (
 )
 from app.schemas.recipe import Ingredient, RecipeWrite
 from app.schemas.work import (
+    RecurrenceBasis,
     RecurrenceMode,
+    RecurrenceUnit,
     WorkActivityKind,
     WorkCompletionWrite,
     WorkHistoryEntryWrite,
@@ -102,6 +104,8 @@ mcp_server = MCPServer(
 
 
 def _permission(session: Session, required: McpPermission) -> None:
+    session.info["audit_actor"] = "MCP-Client"
+    session.info["audit_source"] = "mcp"
     McpSettingsService(session).require_permission(required)
 
 
@@ -161,6 +165,9 @@ def _activity_summary(activity: Any) -> dict[str, Any]:
         "days_remaining": activity.days_remaining,
         "recurrence_mode": activity.recurrence_mode.value,
         "recurrence_days": activity.recurrence_days,
+        "recurrence_every": activity.recurrence_interval,
+        "recurrence_unit": activity.recurrence_unit.value if activity.recurrence_unit else None,
+        "recurrence_basis": activity.recurrence_basis.value,
         "calendar_months": activity.calendar_months,
         "history_count": activity.history_count,
         "last_performed_at": (
@@ -309,8 +316,15 @@ def update_activity(
     title: str | None = None,
     description: str | None = None,
     priority: str | None = None,
+    recurrence_every: int | None = None,
+    recurrence_unit: str | None = None,
+    recurrence_basis: str | None = None,
 ) -> dict[str, Any]:
-    """Ändert Bezeichnung, Beschreibung oder Priorität einer offenen Tätigkeit."""
+    """Ändert eine offene Tätigkeit, einschließlich ihres Wiederholungsplans.
+
+    recurrence_unit: days, weeks, months, years oder none (einmalig).
+    recurrence_basis: completion oder scheduled. Nicht angegebene Werte bleiben erhalten.
+    """
     parsed_id = _uuid(activity_id, "activity_id")
     with Session(engine) as session:
         _permission(session, McpPermission.WRITE)
@@ -322,6 +336,17 @@ def update_activity(
                 parsed_priority = WorkPriority(priority)
             except ValueError as exc:
                 raise ValueError("Priorität muss low, normal oder high sein") from exc
+        repeat_changed = recurrence_every is not None or recurrence_unit is not None
+        every = recurrence_every if recurrence_every is not None else current.recurrence_interval
+        unit = current.recurrence_unit
+        if recurrence_unit is not None:
+            if recurrence_unit == "none":
+                every, unit = None, None
+            else:
+                unit = RecurrenceUnit(recurrence_unit)
+        if repeat_changed and (every is None) != (unit is None):
+            raise ValueError("Wiederholung benötigt Anzahl und Einheit")
+        basis = RecurrenceBasis(recurrence_basis) if recurrence_basis else current.recurrence_basis
         updated = service.update(
             parsed_id,
             WorkItemWrite(
@@ -333,12 +358,15 @@ def update_activity(
                 target_id=current.target_id,
                 subject_id=current.subject_id,
                 due_at=current.due_at,
-                recurrence_days=current.recurrence_days,
-                recurrence_mode=current.recurrence_mode,
-                calendar_months=current.calendar_months,
+                recurrence_days=None if repeat_changed else current.recurrence_days,
+                recurrence_mode=RecurrenceMode.NONE if repeat_changed else current.recurrence_mode,
+                recurrence_interval=every,
+                recurrence_unit=unit,
+                recurrence_basis=basis,
+                calendar_months=None if repeat_changed else current.calendar_months,
                 calendar_day=current.calendar_day,
                 calendar_month=current.calendar_month,
-                calendar_last_day=current.calendar_last_day,
+                calendar_last_day=current.calendar_last_day if not repeat_changed else False,
                 priority=parsed_priority,
             ),
         )
@@ -355,6 +383,8 @@ def create_activity(
     first_due_date: str | None = None,
     priority: str = "normal",
     activity_kind: str = "maintenance",
+    item_type: str = "maintenance",
+    recurrence_basis: str = "completion",
 ) -> dict[str, Any]:
     """Legt eine Tätigkeit für ein Bezugsobjekt an, optional wiederkehrend."""
     parsed_subject = _uuid(subject_id, "subject_id")
@@ -362,6 +392,14 @@ def create_activity(
         parsed_priority = WorkPriority(priority)
     except ValueError as exc:
         raise ValueError("Priorität muss low, normal oder high sein") from exc
+    try:
+        parsed_item_type = WorkItemType(item_type)
+    except ValueError as exc:
+        raise ValueError("item_type muss task oder maintenance sein") from exc
+    try:
+        parsed_basis = RecurrenceBasis(recurrence_basis)
+    except ValueError as exc:
+        raise ValueError("recurrence_basis muss completion oder scheduled sein") from exc
 
     unit = recurrence_unit.strip().lower()
     allowed_units = {"none", "days", "weeks", "months", "years"}
@@ -375,14 +413,17 @@ def create_activity(
     every = recurrence_every or 1
     recurrence_mode = RecurrenceMode.NONE
     recurrence_days: int | None = None
+    parsed_unit: RecurrenceUnit | None = None
     calendar_months: int | None = None
     calendar_day: int | None = None
     if unit in {"days", "weeks"}:
+        parsed_unit = RecurrenceUnit(unit)
         recurrence_mode = RecurrenceMode.INTERVAL
         recurrence_days = every * (7 if unit == "weeks" else 1)
         if recurrence_days > 3650:
             raise ValueError("Das Wiederholungsintervall darf höchstens 3650 Tage betragen")
     elif unit in {"months", "years"}:
+        parsed_unit = RecurrenceUnit(unit)
         recurrence_mode = RecurrenceMode.CALENDAR
         calendar_months = every * (12 if unit == "years" else 1)
         if calendar_months > 120:
@@ -401,7 +442,7 @@ def create_activity(
         due_at = _date_time(session, first_due_date) if first_due_date else None
         created = service.create(
             WorkItemWrite(
-                item_type=WorkItemType.MAINTENANCE,
+                item_type=parsed_item_type,
                 activity_kind=WorkActivityKind(activity_kind),
                 title=title,
                 description=description,
@@ -409,6 +450,9 @@ def create_activity(
                 due_at=due_at,
                 recurrence_days=recurrence_days,
                 recurrence_mode=recurrence_mode,
+                recurrence_interval=recurrence_every,
+                recurrence_unit=parsed_unit,
+                recurrence_basis=parsed_basis,
                 calendar_months=calendar_months,
                 calendar_day=calendar_day,
                 calendar_month=None,

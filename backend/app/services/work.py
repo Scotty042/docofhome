@@ -29,7 +29,9 @@ from app.models.work import (
 )
 from app.schemas.knowledge import KnowledgeTargetType
 from app.schemas.work import (
+    RecurrenceBasis,
     RecurrenceMode,
+    RecurrenceUnit,
     WorkActivityKind,
     WorkCompletionWrite,
     WorkEventAttachmentRead,
@@ -129,10 +131,22 @@ class WorkService:
             target_id=payload.target_id,
             subject_id=payload.subject_id,
             due_at=payload.due_at,
-            recurrence_days=payload.recurrence_days,
+            recurrence_days=(
+                payload.recurrence_days if payload.item_type == WorkItemType.MAINTENANCE else None
+            ),
             recurrence_mode=payload.recurrence_mode.value,
+            recurrence_interval=payload.recurrence_interval,
+            recurrence_unit=payload.recurrence_unit.value if payload.recurrence_unit else None,
+            recurrence_basis=payload.recurrence_basis.value,
             calendar_months=payload.calendar_months,
-            calendar_day=payload.calendar_day,
+            calendar_day=(
+                self._aware(payload.due_at).astimezone(self._timezone()).day
+                if payload.recurrence_basis == RecurrenceBasis.SCHEDULED
+                and payload.recurrence_mode == RecurrenceMode.CALENDAR
+                and payload.due_at is not None
+                and not payload.calendar_last_day
+                else payload.calendar_day
+            ),
             calendar_month=(
                 payload.calendar_month
                 or (
@@ -172,11 +186,31 @@ class WorkService:
         record.target_type = payload.target_type.value if payload.target_type else None
         record.target_id = payload.target_id
         record.subject_id = payload.subject_id
+        previous_due = self._aware(record.due_at) if record.due_at else None
+        previous_basis = record.recurrence_basis
+        previous_day = record.calendar_day
         record.due_at = payload.due_at
-        record.recurrence_days = payload.recurrence_days
+        record.recurrence_days = (
+            payload.recurrence_days if payload.item_type == WorkItemType.MAINTENANCE else None
+        )
         record.recurrence_mode = payload.recurrence_mode.value
+        record.recurrence_interval = payload.recurrence_interval
+        record.recurrence_unit = payload.recurrence_unit.value if payload.recurrence_unit else None
+        record.recurrence_basis = payload.recurrence_basis.value
         record.calendar_months = payload.calendar_months
         record.calendar_day = payload.calendar_day
+        if (
+            payload.recurrence_basis == RecurrenceBasis.SCHEDULED
+            and payload.recurrence_mode == RecurrenceMode.CALENDAR
+            and payload.due_at is not None
+            and not payload.calendar_last_day
+        ):
+            due = self._aware(payload.due_at)
+            record.calendar_day = (
+                previous_day
+                if previous_due == due and previous_basis == RecurrenceBasis.SCHEDULED.value
+                else due.astimezone(self._timezone()).day
+            )
         record.calendar_month = payload.calendar_month or (
             payload.due_at.month if payload.due_at and payload.calendar_months == 12 else None
         )
@@ -197,21 +231,10 @@ class WorkService:
         performed_at = self._aware(payload.occurred_at) if payload.occurred_at else now
         due_before = record.due_at
         due_after: datetime | None = None
-        if (
-            record.item_type == WorkItemType.MAINTENANCE.value
-            and record.recurrence_mode == RecurrenceMode.INTERVAL.value
-            and record.recurrence_days
-        ):
-            base = performed_at
-            due_after = base + timedelta(days=record.recurrence_days)
+        if record.recurrence_mode != RecurrenceMode.NONE.value:
+            due_after = self._next_recurrence_due(record, performed_at, due_before)
             record.due_at = due_after
-            record.completed_at = now
-        elif (
-            record.item_type == WorkItemType.MAINTENANCE.value
-            and record.recurrence_mode == RecurrenceMode.CALENDAR.value
-        ):
-            due_after = self._next_calendar_due(record, performed_at)
-            record.due_at = due_after
+            record.status = WorkStatus.OPEN.value
             record.completed_at = now
         else:
             record.status = WorkStatus.COMPLETED.value
@@ -948,6 +971,15 @@ class WorkService:
             due_status = (
                 "overdue" if days_remaining < 0 else "today" if days_remaining == 0 else "upcoming"
             )
+        repeat_interval = record.recurrence_interval
+        repeat_unit = RecurrenceUnit(record.recurrence_unit) if record.recurrence_unit else None
+        # Older portable exports may be imported after the upgrade. Their legacy
+        # fields remain a complete recurrence plan even without the new columns.
+        if repeat_interval is None and record.recurrence_mode != RecurrenceMode.NONE.value:
+            if record.recurrence_days:
+                repeat_interval, repeat_unit = record.recurrence_days, RecurrenceUnit.DAYS
+            elif record.calendar_months:
+                repeat_interval, repeat_unit = record.calendar_months, RecurrenceUnit.MONTHS
         return WorkItemRead(
             id=record.id,
             item_type=WorkItemType(record.item_type),
@@ -966,6 +998,9 @@ class WorkService:
             due_at=due_at,
             recurrence_days=record.recurrence_days,
             recurrence_mode=RecurrenceMode(record.recurrence_mode),
+            recurrence_interval=repeat_interval,
+            recurrence_unit=repeat_unit,
+            recurrence_basis=RecurrenceBasis(record.recurrence_basis),
             calendar_months=record.calendar_months,
             calendar_day=record.calendar_day,
             calendar_month=record.calendar_month,
@@ -1032,14 +1067,47 @@ class WorkService:
         except ZoneInfoNotFoundError:
             return ZoneInfo("UTC")
 
-    def _next_calendar_due(self, record: WorkItem, completed_at: datetime) -> datetime:
-        if record.calendar_months is None or not 1 <= record.calendar_months <= 120:
-            raise WorkValidationError("Der Kalenderplan ist unvollständig")
+    def _next_recurrence_due(
+        self,
+        record: WorkItem,
+        completed_at: datetime,
+        scheduled_at: datetime | None,
+    ) -> datetime:
+        base = completed_at
+        if record.recurrence_basis == RecurrenceBasis.SCHEDULED.value and scheduled_at is not None:
+            base = self._aware(scheduled_at)
+
+        unit = record.recurrence_unit
+        every = record.recurrence_interval
+        if unit is None or every is None:
+            # Compatibility fallback for records created by 1.12.0 before migration 0065.
+            if record.recurrence_mode == RecurrenceMode.INTERVAL.value and record.recurrence_days:
+                unit = RecurrenceUnit.DAYS.value
+                every = record.recurrence_days
+            elif record.recurrence_mode == RecurrenceMode.CALENDAR.value and record.calendar_months:
+                unit = RecurrenceUnit.MONTHS.value
+                every = record.calendar_months
+            else:
+                raise WorkValidationError("Der Wiederholungsplan ist unvollständig")
+
         zone = self._timezone()
-        completed_local = completed_at.astimezone(zone)
-        absolute = completed_local.year * 12 + completed_local.month - 1 + record.calendar_months
+        base_local = self._aware(base).astimezone(zone)
+        if unit == RecurrenceUnit.DAYS.value:
+            return (base_local + timedelta(days=every)).astimezone(UTC)
+        if unit == RecurrenceUnit.WEEKS.value:
+            return (base_local + timedelta(days=every * 7)).astimezone(UTC)
+
+        months = every * (12 if unit == RecurrenceUnit.YEARS.value else 1)
+        absolute = base_local.year * 12 + base_local.month - 1 + months
         year, month_index = divmod(absolute, 12)
         month = month_index + 1
         maximum = monthrange(year, month)[1]
-        day = maximum if record.calendar_last_day else min(completed_local.day, maximum)
-        return completed_local.replace(year=year, month=month, day=day).astimezone(UTC)
+        if record.calendar_last_day:
+            day = maximum
+        elif record.recurrence_basis == RecurrenceBasis.SCHEDULED.value:
+            if scheduled_at is None:
+                record.calendar_day = base_local.day
+            day = min(record.calendar_day or base_local.day, maximum)
+        else:
+            day = min(base_local.day, maximum)
+        return base_local.replace(year=year, month=month, day=day).astimezone(UTC)

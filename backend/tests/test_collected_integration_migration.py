@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 
 from app.core.settings import settings
 
@@ -79,4 +80,4 @@ def test_collected_integration_migration_upgrade_downgrade_and_reupgrade(
         }
         assert connection.execute(
             "SELECT version_num FROM alembic_version"
-        ).fetchone() == ("0028",)
+        ).fetchone() == (ScriptDirectory.from_config(config).get_current_head(),)

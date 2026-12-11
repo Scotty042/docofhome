@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import { releaseApi } from '../services/releaseApi'
 import type { AuditEvent, ImportPreview, ImportResult } from '../types/release'
@@ -16,24 +16,46 @@ const error = ref<string | null>(null)
 const historySearch = ref('')
 const historyAction = ref('')
 const historyObjectType = ref('')
+const historySource = ref('')
+const historyFrom = ref('')
+const historyTo = ref('')
+const historyLoading = ref(false)
+const historyError = ref<string | null>(null)
+const historyOffset = ref(0)
+const historyHasMore = ref(false)
+const historyPageSize = 100
+let historyRequest = 0
 
 
 const objectTypeLabels: Record<string, string> = {
   assets: 'Asset', locations: 'Bereich oder Raum', asset_types: 'Asset-Typ', products: 'Produkt',
   labels: 'Label', relationships: 'Asset-Beziehung', electrical_distributions: 'Elektroverteilung',
   electrical_circuits: 'Stromkreis', electrical_protective_devices: 'Schutzgerät',
+  electrical_components: 'Elektrokomponente', electrical_distribution_sections: 'Verteilungsabschnitt',
+  electrical_distribution_areas: 'Verteilungsbereich', electrical_meter_placements: 'Zählerplatz',
+  electrical_asset_placements: 'Asset-Platz', electrical_cabinet_components: 'Schaltschrankkomponente',
+  electrical_circuit_asset_links: 'Stromkreiszuordnung', asset_label_links: 'Labelzuordnung',
+  asset_code_counters: 'Asset-Code-Zähler', energy_configurations: 'Energiekonfiguration',
+  energy_components: 'Energiekomponente', smart_meter_measurement_points: 'Smart-Meter-Messpunkt',
+  smart_meter_measurement_entities: 'Smart-Meter-Entität',
   electrical_connections: 'Elektrische Verbindung', network_devices: 'Netzwerkgerät',
   network_interfaces: 'Netzwerkschnittstelle', network_addresses: 'IP-Adresse',
   network_segments: 'IP-Netz', network_connections: 'Netzwerkverbindung',
+  network_observed_addresses: 'Erkannte IP-Adresse', network_address_changes: 'IP-Adressänderung',
   consumption_meters: 'Verbrauchszähler', consumption_readings: 'Zählerstand',
   consumption_notes: 'Verbrauchsnotiz', work_items: 'Wartung oder Aufgabe',
-  work_item_events: 'Aufgabenereignis', wiki_pages: 'Wiki-Seite', domain_notes: 'Notiz',
+  work_subjects: 'Bezugsobjekt', work_item_events: 'Durchführung oder Aufgabenereignis',
+  work_item_event_attachments: 'Historienanhang', work_item_event_paperless_links: 'Paperless-Verknüpfung',
+  wiki_pages: 'Wiki-Seite', domain_notes: 'Notiz',
   document_links: 'Dokumentverknüpfung', immich_asset_links: 'Bildverknüpfung',
   home_assistant_asset_links: 'Home-Assistant-Verknüpfung', service_workloads: 'Dienst oder Container',
   work_intervals: 'Arbeitslauf',
+  recipes: 'Rezept', consumption_settings: 'Verbrauchseinstellung',
+  home_assistant_entity_selections: 'Home-Assistant-Entität', home_assistant_selection_settings: 'Home-Assistant-Auswahl',
+  integration_settings: 'Integrationseinstellung', guided_setup_drafts: 'Einrichtungsentwurf', push_deliveries: 'Push-Versand',
   lego_sets: 'LEGO-Set',
   filament_spools: 'Filamentrolle', filament_slots: 'AMS-Slot',
-  docker_sync_settings: 'Docker-Synchronisierung', dashboard_settings: 'Dashboard-Einstellung', system_settings: 'Systemeinstellung',
+  docker_hosts: 'Docker-Host', docker_sync_settings: 'Docker-Synchronisierung', dashboard_settings: 'Dashboard-Einstellung', system_settings: 'Systemeinstellung',
   application_settings: 'Anwendungseinstellung', quality_runs: 'Qualitätsprüfung', quality_issues: 'Qualitätshinweis'
 }
 
@@ -54,7 +76,9 @@ const fieldLabels: Record<string, string> = {
   segment_id: 'IP-Netz', meter_id: 'Verbrauchszähler', parent_meter_id: 'Übergeordneter Zähler',
   work_item_id: 'Aufgabe', distribution_id: 'Verteilung', parent_distribution_id: 'Übergeordnete Verteilung',
   circuit_id: 'Stromkreis', protective_device_id: 'Historisches Schutzgerät',
-  protective_device_asset_id: 'DIN-Schutzgerät', target_type: 'Bezugsart', target_id: 'Bezogenes Objekt'
+  protective_device_asset_id: 'DIN-Schutzgerät', target_type: 'Bezugsart', target_id: 'Bezogenes Objekt',
+  recurrence_interval: 'Wiederholung', recurrence_unit: 'Wiederholungseinheit',
+  recurrence_basis: 'Berechnung ab', occurred_at: 'Durchgeführt am', note: 'Notiz'
 }
 
 const fieldValueLabels: Record<string, Record<string, string>> = {
@@ -82,7 +106,9 @@ const fieldValueLabels: Record<string, Record<string, string>> = {
     water: 'Wasser', electricity_grid: 'Netzstrom', electricity_pv: 'Photovoltaik', electricity_feed_in: 'Netzeinspeisung',
     gas: 'Gas', heat: 'Wärme', oil: 'Öl', other: 'Sonstiges'
   },
-  action: { create: 'Neu angelegt', update: 'Geändert', archive: 'Archiviert', restore: 'Wiederhergestellt', delete: 'Gelöscht' }
+  action: { create: 'Neu angelegt', update: 'Geändert', archive: 'Archiviert', restore: 'Wiederhergestellt', delete: 'Gelöscht', complete: 'Durchgeführt', cancel: 'Abgebrochen', reopen: 'Wieder geöffnet' },
+  recurrence_unit: { days: 'Tage', weeks: 'Wochen', months: 'Monate', years: 'Jahre' },
+  recurrence_basis: { completion: 'tatsächlicher Durchführung', scheduled: 'geplantem Termin' }
 }
 
 const actionItems = [
@@ -91,39 +117,43 @@ const actionItems = [
   { value: 'update', title: 'Geändert' },
   { value: 'archive', title: 'Archiviert' },
   { value: 'restore', title: 'Wiederhergestellt' },
-  { value: 'delete', title: 'Gelöscht' }
+  { value: 'delete', title: 'Gelöscht' },
+  { value: 'complete', title: 'Durchgeführt' },
+  { value: 'cancel', title: 'Abgebrochen' },
+  { value: 'reopen', title: 'Wieder geöffnet' }
+]
+const sourceItems = [
+  { value: '', title: 'Alle Quellen' },
+  { value: 'api', title: 'Oberfläche / API' },
+  { value: 'mcp', title: 'MCP' },
+  { value: 'system', title: 'System' },
+  { value: 'legacy', title: 'Frühere / unbekannte Quelle' }
 ]
 const objectTypeItems = computed(() => [
   { value: '', title: 'Alle Objektarten' },
-  ...Array.from(new Set(audit.value.map((event) => event.object_type)))
+  ...Array.from(new Set([...Object.keys(objectTypeLabels), ...audit.value.map((event) => event.object_type)]))
     .sort((a, b) => objectTypeLabel(a).localeCompare(objectTypeLabel(b), 'de'))
     .map((value) => ({ value, title: objectTypeLabel(value) }))
 ])
-const filteredAudit = computed(() => {
-  const query = historySearch.value.trim().toLocaleLowerCase('de-DE')
-  return audit.value.filter((event) => {
-    if (historyAction.value && event.action !== historyAction.value) return false
-    if (historyObjectType.value && event.object_type !== historyObjectType.value) return false
-    if (!query) return true
-    return [event.object_label, objectTypeLabel(event.object_type), actionLabel(event.action), ...eventChanges(event).map((item) => `${item.label} ${formatHistoryValue(item.from, item.key)} ${formatHistoryValue(item.to, item.key)}`)]
-      .filter(Boolean).join(' ').toLocaleLowerCase('de-DE').includes(query)
-  })
-})
 
 function objectTypeLabel(value: string) {
   return objectTypeLabels[value] ?? value.replaceAll('_', ' ')
 }
 
 function actionLabel(value: string) {
-  return ({ create: 'Neu angelegt', update: 'Geändert', archive: 'Archiviert', restore: 'Wiederhergestellt', delete: 'Gelöscht' } as Record<string, string>)[value] ?? value
+  return ({ create: 'Neu angelegt', update: 'Geändert', archive: 'Archiviert', restore: 'Wiederhergestellt', delete: 'Gelöscht', complete: 'Durchgeführt', cancel: 'Abgebrochen', reopen: 'Wieder geöffnet' } as Record<string, string>)[value] ?? value
 }
 
 function actionColor(value: string) {
-  return ({ create: 'success', update: 'primary', archive: 'warning', restore: 'info', delete: 'error' } as Record<string, string>)[value]
+  return ({ create: 'success', update: 'primary', archive: 'warning', restore: 'info', delete: 'error', complete: 'success', cancel: 'warning', reopen: 'info' } as Record<string, string>)[value]
 }
 
 function actionIcon(value: string) {
-  return ({ create: 'mdi-plus', update: 'mdi-pencil', archive: 'mdi-archive-outline', restore: 'mdi-restore', delete: 'mdi-delete-outline' } as Record<string, string>)[value] ?? 'mdi-history'
+  return ({ create: 'mdi-plus', update: 'mdi-pencil', archive: 'mdi-archive-outline', restore: 'mdi-restore', delete: 'mdi-delete-outline', complete: 'mdi-check-circle-outline', cancel: 'mdi-close-circle-outline', reopen: 'mdi-refresh' } as Record<string, string>)[value] ?? 'mdi-history'
+}
+
+function sourceLabel(value: string | null) {
+  return ({ api: 'Oberfläche / API', mcp: 'MCP', system: 'System' } as Record<string, string>)[value ?? ''] ?? (value || 'Unbekannte Quelle')
 }
 
 function fieldLabel(value: string) {
@@ -212,10 +242,47 @@ async function applyFile() {
 }
 
 async function loadAudit() {
-  audit.value = await releaseApi.audit('?limit=300')
+  const sequence = ++historyRequest
+  historyLoading.value = true
+  historyError.value = null
+  try {
+    const params = new URLSearchParams({ limit: String(historyPageSize + 1), offset: String(historyOffset.value) })
+    if (historySearch.value?.trim()) params.set('q', historySearch.value.trim())
+    if (historyAction.value) params.set('action', historyAction.value)
+    if (historyObjectType.value) params.set('object_type', historyObjectType.value)
+    if (historySource.value) params.set('source', historySource.value)
+    if (historyFrom.value) params.set('date_from', new Date(`${historyFrom.value}T00:00:00`).toISOString())
+    if (historyTo.value) {
+      const end = new Date(`${historyTo.value}T00:00:00`)
+      end.setDate(end.getDate() + 1)
+      end.setMilliseconds(-1)
+      params.set('date_to', end.toISOString())
+    }
+    const events = await releaseApi.audit(`?${params}`)
+    if (sequence !== historyRequest) return
+    historyHasMore.value = events.length > historyPageSize
+    audit.value = events.slice(0, historyPageSize)
+  } catch (reason) {
+    if (sequence !== historyRequest) return
+    historyError.value = reason instanceof Error ? reason.message : 'Änderungshistorie konnte nicht geladen werden.'
+  } finally {
+    if (sequence === historyRequest) historyLoading.value = false
+  }
 }
 
-onMounted(loadAudit)
+function refreshHistory() {
+  historyOffset.value = 0
+  void loadAudit()
+}
+
+function changeHistoryPage(direction: number) {
+  historyOffset.value = Math.max(0, historyOffset.value + direction * historyPageSize)
+  void loadAudit()
+}
+
+watch([tab, historySearch, historyAction, historyObjectType, historySource, historyFrom, historyTo], () => {
+  if (tab.value === 'history') refreshHistory()
+})
 </script>
 
 <template>
@@ -324,26 +391,37 @@ onMounted(loadAudit)
             <v-alert type="info" variant="tonal" class="mb-4">
               Technische IDs und RAW-Daten sind nur noch in der Detailansicht sichtbar. Zugangsdaten, Tokens und Kennwörter bleiben ausgeblendet.
             </v-alert>
+            <v-alert v-if="historyError" type="error" variant="tonal" class="mb-3" role="alert">
+              Änderungshistorie konnte nicht geladen werden: {{ historyError }}
+              <v-btn variant="text" @click="refreshHistory">Erneut versuchen</v-btn>
+            </v-alert>
+            <div class="d-flex justify-end mb-2">
+              <v-btn prepend-icon="mdi-refresh" variant="tonal" :loading="historyLoading" @click="refreshHistory">Aktualisieren</v-btn>
+            </div>
             <v-row dense class="mb-3">
-              <v-col cols="12" md="6">
-                <v-text-field v-model="historySearch" label="Historie durchsuchen" prepend-inner-icon="mdi-magnify" clearable hide-details />
+              <v-col cols="12" lg="4">
+                <v-text-field v-model="historySearch" label="Historie durchsuchen" prepend-inner-icon="mdi-magnify" maxlength="200" clearable hide-details />
               </v-col>
-              <v-col cols="12" sm="6" md="3">
+              <v-col cols="12" sm="6" lg="2">
                 <v-select v-model="historyObjectType" :items="objectTypeItems" label="Objektart" hide-details />
               </v-col>
-              <v-col cols="12" sm="6" md="3">
+              <v-col cols="12" sm="6" lg="2">
                 <v-select v-model="historyAction" :items="actionItems" label="Aktion" hide-details />
               </v-col>
+              <v-col cols="12" sm="6" lg="2"><v-select v-model="historySource" :items="sourceItems" label="Quelle" hide-details /></v-col>
+              <v-col cols="12" sm="6" lg="2"><v-text-field v-model="historyFrom" type="date" label="Von" hide-details /></v-col>
+              <v-col cols="12" sm="6" lg="2"><v-text-field v-model="historyTo" type="date" label="Bis" hide-details /></v-col>
             </v-row>
 
-            <v-card v-for="event in filteredAudit" :key="event.id" variant="outlined" class="mb-3">
+            <v-progress-linear v-if="historyLoading" indeterminate class="mb-3" />
+            <v-card v-for="event in audit" :key="event.id" variant="outlined" class="mb-3">
               <v-card-title class="d-flex flex-wrap align-center ga-2">
                 <v-icon :icon="actionIcon(event.action)" :color="actionColor(event.action)" />
                 <span>{{ eventObjectLabel(event) }}</span>
                 <v-chip size="small" :color="actionColor(event.action)" variant="tonal">{{ actionLabel(event.action) }}</v-chip>
               </v-card-title>
               <v-card-subtitle>
-                {{ objectTypeLabel(event.object_type) }} · {{ new Date(event.created_at).toLocaleString('de-DE') }}
+                {{ objectTypeLabel(event.object_type) }} · {{ new Date(event.created_at).toLocaleString('de-DE') }} · {{ event.actor || 'Unbekannter Akteur' }} · {{ sourceLabel(event.source) }}
               </v-card-subtitle>
               <v-card-text>
                 <div v-if="eventChanges(event).length" class="change-list">
@@ -366,10 +444,15 @@ onMounted(loadAudit)
               </v-card-actions>
             </v-card>
             <v-empty-state
-              v-if="filteredAudit.length === 0"
+              v-if="!historyLoading && !historyError && audit.length === 0"
               icon="mdi-history"
-              :title="audit.length ? 'Keine passenden Änderungen' : 'Noch keine Änderungen protokolliert'"
+              :title="historySearch || historyAction || historyObjectType || historySource || historyFrom || historyTo ? 'Keine passenden Änderungen' : 'Noch keine Änderungen protokolliert'"
             />
+            <div v-if="historyOffset || historyHasMore" class="d-flex flex-wrap align-center justify-center ga-3">
+              <v-btn :disabled="historyOffset === 0 || historyLoading" @click="changeHistoryPage(-1)">Zurück</v-btn>
+              <span>Seite {{ Math.floor(historyOffset / historyPageSize) + 1 }}</span>
+              <v-btn :disabled="!historyHasMore || historyLoading" @click="changeHistoryPage(1)">Weiter</v-btn>
+            </div>
           </v-card-text>
         </v-card>
       </v-window-item>
@@ -378,7 +461,7 @@ onMounted(loadAudit)
     <v-dialog :model-value="selectedEvent !== null" max-width="820" @update:model-value="selectedEvent = null">
       <v-card v-if="selectedEvent" :title="eventObjectLabel(selectedEvent)" :prepend-icon="actionIcon(selectedEvent.action)">
         <v-card-subtitle>
-          {{ actionLabel(selectedEvent.action) }} · {{ objectTypeLabel(selectedEvent.object_type) }} · {{ new Date(selectedEvent.created_at).toLocaleString('de-DE') }}
+          {{ actionLabel(selectedEvent.action) }} · {{ objectTypeLabel(selectedEvent.object_type) }} · {{ new Date(selectedEvent.created_at).toLocaleString('de-DE') }} · {{ selectedEvent.actor || 'Unbekannter Akteur' }} · {{ sourceLabel(selectedEvent.source) }}
         </v-card-subtitle>
         <v-card-text>
           <v-table density="compact">

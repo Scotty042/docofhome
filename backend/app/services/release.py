@@ -74,6 +74,7 @@ from app.models.release import (
     DockerSyncSetting,
     GuidedSetupDraft,
     ServiceWorkload,
+    sanitized_audit_change,
 )
 from app.models.smart_meter import SmartMeterMeasurementEntity, SmartMeterMeasurementPoint
 from app.models.system_setting import SystemSetting
@@ -737,7 +738,13 @@ class PortabilityService:
         object_type: str | None = None,
         object_id: str | None = None,
         action: str | None = None,
+        actor: str | None = None,
+        source: str | None = None,
+        query: str | None = None,
+        date_from: datetime | None = None,
+        date_to: datetime | None = None,
         limit: int = 200,
+        offset: int = 0,
     ) -> list[AuditEventRead]:
         statement = select(AuditEvent)
         if object_type:
@@ -746,13 +753,48 @@ class PortabilityService:
             statement = statement.where(AuditEvent.object_id == object_id)
         if action:
             statement = statement.where(AuditEvent.action == action)
-        records = self.session.exec(
-            statement.order_by(col(AuditEvent.created_at).desc()).limit(limit)
-        ).all()
+        if actor:
+            statement = statement.where(AuditEvent.actor == actor)
+        if source == "legacy":
+            statement = statement.where(col(AuditEvent.source).is_(None))
+        elif source:
+            statement = statement.where(AuditEvent.source == source)
+        if date_from:
+            statement = statement.where(AuditEvent.created_at >= (
+                date_from.astimezone(UTC).replace(tzinfo=None) if date_from.tzinfo else date_from
+            ))
+        if date_to:
+            statement = statement.where(AuditEvent.created_at <= (
+                date_to.astimezone(UTC).replace(tzinfo=None) if date_to.tzinfo else date_to
+            ))
+        needle = query.strip().casefold() if query else ""
+        statement = statement.order_by(col(AuditEvent.created_at).desc(), col(AuditEvent.id).desc())
+        if not needle:
+            statement = statement.offset(offset).limit(limit)
+        records = self.session.exec(statement)
         result: list[AuditEventRead] = []
+        skipped = 0
         for item in records:
-            change = json.loads(item.change_json)
+            change = sanitized_audit_change(item.change_json)
             label, route = self._audit_object_context(item.object_type, item.object_id, change)
+            display_change = self._audit_display_change(item.object_type, change)
+            if needle:
+                # Search only exposed, sanitized data, including resolved object labels.
+                action_label = {
+                    "create": "Neu angelegt", "update": "Geändert", "archive": "Archiviert",
+                    "restore": "Wiederhergestellt", "delete": "Gelöscht",
+                    "complete": "Durchgeführt",
+                    "cancel": "Abgebrochen", "reopen": "Wieder geöffnet",
+                }.get(item.action, "")
+                haystack = json.dumps([
+                    item.object_id, item.object_type, item.action, action_label, item.actor,
+                    item.source, label, change, display_change,
+                ], ensure_ascii=False, default=str).casefold()
+                if needle not in haystack:
+                    continue
+                if skipped < offset:
+                    skipped += 1
+                    continue
             result.append(
                 AuditEventRead(
                     id=item.id,
@@ -761,13 +803,17 @@ class PortabilityService:
                     object_label=label,
                     object_route=route,
                     action=item.action,
+                    actor=item.actor,
+                    source=item.source,
                     change=change,
-                    display_change=self._audit_display_change(item.object_type, change),
+                    display_change=display_change,
                     created_at=item.created_at
                     if item.created_at.tzinfo
                     else item.created_at.replace(tzinfo=UTC),
                 )
             )
+            if needle and len(result) >= limit:
+                break
         return result
 
     def _audit_display_change(
@@ -867,6 +913,11 @@ class PortabilityService:
             return record.designation or f"Verteilung {str(record.id)[:8]}"
         if isinstance(record, ElectricalProtectiveDevice):
             return f"{record.device_type.upper()} {str(record.id)[:8]}"
+        if isinstance(record, WorkInterval):
+            return f"{record.ticket} · {record.customer}"
+        if isinstance(record, WorkItemEvent):
+            work = self.session.get(WorkItem, record.work_item_id)
+            return work.title if work is not None else None
         for attribute in (
             "name",
             "title",
@@ -892,25 +943,36 @@ class PortabilityService:
         definition = next((item for item in EXPORT_MODELS if item[0] == object_type), None)
         if definition is not None and object_id not in {"", "pending"}:
             model = definition[1]
+            # UUID-looking strings (e.g. work intervals) are still strings in SQLite.
+            # Resolve the actual mapped primary-key type, not the appearance of the ID.
+            primary_key = sa_inspect(model).primary_key
             try:
-                identity: object = UUID(object_id)
-            except ValueError:
-                identity = object_id
-            try:
-                record = self.session.get(model, identity)
-            except (TypeError, ValueError):
+                if len(primary_key) == 1:
+                    identity = primary_key[0].type.python_type(object_id)
+                    record = self.session.get(model, identity)
+            except (TypeError, ValueError, NotImplementedError):
                 record = None
 
         label = self._audit_record_label(record)
 
         if label is None:
-            for key in ("name", "title", "hostname", "address", "cidr"):
+            for key in ("name", "title", "ticket", "hostname", "address", "cidr"):
                 raw = change.get(key)
                 if isinstance(raw, dict):
                     candidate = raw.get("to") or raw.get("from")
                     if isinstance(candidate, str) and candidate.strip():
                         label = candidate.strip()
                         break
+
+        if object_type == "work_item_events":
+            work_id = self._audit_change_value(change.get("work_item_id"))
+            if isinstance(work_id, str):
+                try:
+                    work = self.session.get(WorkItem, UUID(work_id))
+                    if work is not None:
+                        label = work.title
+                except ValueError:
+                    pass
 
         routes = {
             "assets": f"/assets/{object_id}",
@@ -922,6 +984,8 @@ class PortabilityService:
             "consumption_readings": "/consumption",
             "work_subjects": "/maintenance",
             "work_items": "/maintenance",
+            "work_item_events": "/maintenance",
+            "work_intervals": "/time-tracking",
             "wiki_pages": "/wiki",
             "domain_notes": "/wiki",
             "service_workloads": "/workloads",
@@ -934,6 +998,16 @@ class PortabilityService:
         return label, route
 
     def _dump_rows(self, model: type[ModelT]) -> list[dict[str, Any]]:
+        if model is AuditEvent:
+            return [
+                {
+                    **item.model_dump(mode="json", exclude={"change_json"}),
+                    "change_json": json.dumps(
+                        sanitized_audit_change(item.change_json), ensure_ascii=False
+                    ),
+                }
+                for item in self.session.exec(select(AuditEvent)).all()
+            ]
         if model is WorkItemEventAttachment:
             return [
                 {

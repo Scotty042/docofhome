@@ -312,6 +312,8 @@ class AuditEventRead(BaseModel):
     object_label: str | None = None
     object_route: str | None = None
     action: str
+    actor: str | None = None
+    source: str | None = None
     change: dict[str, JsonValue]
     display_change: dict[str, JsonValue] | None = None
     created_at: datetime

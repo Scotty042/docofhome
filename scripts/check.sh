@@ -41,6 +41,9 @@ python scripts/check-migration-0055.py
 python scripts/check-migration-0056.py
 python scripts/check-migration-0057.py
 python scripts/check-migration-0058.py
+python scripts/check-migration-0062.py
+python scripts/check-migration-0063.py
+python scripts/check-migration-0065.py
 
 cd "$ROOT_DIR/backend"
 ruff check app tests

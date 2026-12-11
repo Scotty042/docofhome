@@ -4,6 +4,8 @@ export type WorkItemType = 'task' | 'maintenance'
 export type WorkStatus = 'open' | 'completed' | 'cancelled'
 export type WorkPriority = 'low' | 'normal' | 'high'
 export type RecurrenceMode = 'none' | 'interval' | 'calendar'
+export type RecurrenceUnit = 'days' | 'weeks' | 'months' | 'years'
+export type RecurrenceBasis = 'completion' | 'scheduled'
 export type WorkSubjectType = 'device' | 'animal' | 'vehicle' | 'building' | 'room' | 'installation' | 'general' | 'other'
 export type WorkActivityKind = 'general' | 'maintenance' | 'inspection' | 'repair' | 'measurement' | 'vaccination' | 'appointment' | 'official_inspection' | 'chimney_sweep' | 'service' | 'other'
 export type WorkSubjectProfile = Record<string, string | number | boolean | null>
@@ -33,6 +35,9 @@ export interface WorkItemWrite {
   due_at: string | null
   recurrence_days: number | null
   recurrence_mode: RecurrenceMode
+  recurrence_interval: number | null
+  recurrence_unit: RecurrenceUnit | null
+  recurrence_basis: RecurrenceBasis
   calendar_months: number | null
   calendar_day: number | null
   calendar_month: number | null

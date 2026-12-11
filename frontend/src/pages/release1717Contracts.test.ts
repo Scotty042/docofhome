@@ -8,7 +8,8 @@ import readme from '../../../README.md?raw'
 describe('release 1.7.17 mobile fixes and integration URLs', () => {
   it('keeps mobile dialogs and consumption charts usable', () => {
     expect(maintenance).toContain('aria-label="Lebenslauf schließen"')
-    expect(maintenance).toContain(':fullscreen="smAndDown"')
+    expect(maintenance).toContain('class="compact-dialog-card timeline-dialog-card"')
+    expect(maintenance).toContain('width="calc(100vw - 24px)" max-width="900" scrollable')
     expect(consumption).toContain('currentLocalDateTime()')
     expect(consumption).toContain('<v-window v-model="tab" :touch="false">')
     expect(consumption).toContain('touch-action: pan-x')

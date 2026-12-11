@@ -67,6 +67,19 @@ describe('time tracking form after ending a task', () => {
   })
 })
 
+describe('time tracking history defaults', () => {
+  it('opens on today and groups entries by customer', () => {
+    expect(source).toContain("const range = ref('today')")
+    expect(source).toContain("const initialRange = quickRange('today')")
+    expect(source).toContain('const grouping = ref(true)')
+  })
+
+  it('keeps the work interval editor compact and internally scrollable', () => {
+    expect(source).toContain('max-width="620" scrollable')
+    expect(source).toContain('class="compact-work-dialog"')
+  })
+})
+
 
 describe('BCS checkbox saving', () => {
   it('saves just BCS and preserves the active timer', async () => {

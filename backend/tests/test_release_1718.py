@@ -1,6 +1,7 @@
 import json
 import sqlite3
 from io import BytesIO
+from uuid import UUID
 from zipfile import ZipFile
 
 import httpx
@@ -138,6 +139,50 @@ def test_mcp_preserves_profiles_kinds_and_supports_both_transports(database):
     session.expire_all()
     assert service.list_subjects()[0].profile == {"vin": "TEST123"}
     assert service.get(activity.id).activity_kind == "inspection"
+
+
+def test_mcp_recurring_task_is_audited_with_mcp_source(database):
+    session, token = database
+    with TestClient(app) as client:
+        subject = call(client, token, "create_subject", {"name": "Penny", "subject_type": "animal"})
+        activity = call(
+            client,
+            token,
+            "create_activity",
+            {
+                "subject_id": subject["id"],
+                "title": "Drüsenkontrolle",
+                "item_type": "task",
+                "activity_kind": "appointment",
+                "first_due_date": "2026-12-11",
+                "recurrence_every": 3,
+                "recurrence_unit": "months",
+                "recurrence_basis": "scheduled",
+            },
+        )
+        call(
+            client,
+            token,
+            "log_activity",
+            {"activity_id": activity["id"], "performed_date": "2026-12-12"},
+        )
+        changed = call(client, token, "update_activity", {
+            "activity_id": activity["id"], "recurrence_every": 2, "recurrence_unit": "weeks",
+        })
+        assert changed["recurrence_every"] == 2
+        assert changed["recurrence_unit"] == "weeks"
+
+    session.expire_all()
+    stored = WorkService(session).get(UUID(activity["id"]))
+    assert stored.status.value == "open"
+    assert stored.recurrence_interval == 2
+    assert stored.recurrence_unit.value == "weeks"
+    assert stored.recurrence_basis.value == "scheduled"
+    assert WorkService(session).history(stored.id).stats.count == 1
+    audit = PortabilityService(session).audit_events(source="mcp", limit=100)
+    assert any(event.object_id == activity["id"] for event in audit)
+    assert any(event.action == "complete" for event in audit)
+    assert all(event.actor == "MCP-Client" for event in audit)
 
 
 def test_invalid_recipe_cannot_poison_list(database):

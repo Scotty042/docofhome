@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, UniqueConstraint
+from sqlalchemy import CheckConstraint, Index, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 
@@ -24,13 +24,15 @@ class HomeAssistantAssetLink(SQLModel, table=True):
             "external_id",
             name="uq_home_assistant_asset_links_external_object",
         ),
+        Index("ix_home_assistant_asset_links_asset_type", "asset_id", "object_type"),
+        Index("ix_home_assistant_asset_links_asset_role", "asset_id", "role"),
     )
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     object_type: str = Field(index=True, max_length=20)
     external_id: str = Field(index=True, max_length=255)
     asset_id: UUID = Field(foreign_key="assets.id", index=True)
-    role: str = Field(default="additional", index=True, max_length=30)
+    role: str = Field(default="additional", max_length=30)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 

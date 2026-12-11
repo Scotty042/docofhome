@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, col, delete, select
+from sqlmodel import Session, col, select
 
 from app.models.asset_engine import Asset, AssetType
 from app.models.electrical_topology import ElectricalConnection
@@ -106,11 +106,12 @@ class SmartMeterMeasurementService:
         now = datetime.now(UTC)
         record.deleted_at = now
         record.updated_at = now
-        self.session.exec(
-            delete(SmartMeterMeasurementEntity).where(
+        for entity in self.session.exec(
+            select(SmartMeterMeasurementEntity).where(
                 SmartMeterMeasurementEntity.measurement_point_id == point_id
             )
-        )
+        ).all():
+            self.session.delete(entity)
         self._commit()
 
     def active_for_connection(self, connection_id: UUID) -> list[SmartMeterMeasurementPoint]:
@@ -216,11 +217,14 @@ class SmartMeterMeasurementService:
         point_id: UUID,
         payload: SmartMeterMeasurementPointWrite,
     ) -> None:
-        self.session.exec(
-            delete(SmartMeterMeasurementEntity).where(
+        for entity in self.session.exec(
+            select(SmartMeterMeasurementEntity).where(
                 SmartMeterMeasurementEntity.measurement_point_id == point_id
             )
-        )
+        ).all():
+            self.session.delete(entity)
+        # Release unique point/entity keys before inserting replacement assignments.
+        self._flush()
         now = datetime.now(UTC)
         for item in payload.entities:
             self.session.add(

@@ -15,6 +15,8 @@ export interface AuditEvent {
   object_label: string | null
   object_route: string | null
   action: string
+  actor: string | null
+  source: string | null
   change: Record<string, unknown>
   display_change: Record<string, unknown> | null
   created_at: string

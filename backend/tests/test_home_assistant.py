@@ -1,5 +1,6 @@
 import json
 from collections.abc import Iterator
+from pathlib import Path
 
 import httpx
 import pytest
@@ -326,9 +327,10 @@ def test_home_assistant_entities_are_server_paginated_and_filtered() -> None:
     assert page.items[-1].entity_id == "sensor.power_0299"
 
 
-def test_parallel_home_assistant_reads_share_one_sync() -> None:
+def test_parallel_home_assistant_reads_share_one_sync(tmp_path: Path) -> None:
     import threading
     import time
+    from concurrent.futures import ThreadPoolExecutor
 
     request_count = 0
     request_lock = threading.Lock()
@@ -340,28 +342,30 @@ def test_parallel_home_assistant_reads_share_one_sync() -> None:
         time.sleep(0.05)
         return home_assistant_transport(request)
 
-    first = HomeAssistantService(
-        session_with_home_assistant(),
-        transport=httpx.MockTransport(slow_transport),
-        websocket_connector=lambda _: FakeSocket(),
-    )
-    second = HomeAssistantService(
-        session_with_home_assistant(),
-        transport=httpx.MockTransport(slow_transport),
-        websocket_connector=lambda _: FakeSocket(),
-    )
+    # Separate worker sessions on one real database, just like HTTP requests.
+    engine = create_engine(f"sqlite:///{tmp_path / 'parallel-ha.sqlite3'}")
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as seed:
+        seed.add(IntegrationSetting(
+            kind="home_assistant", enabled=True,
+            base_url="http://home-assistant.local:8123", secret="long-lived-token",
+        ))
+        seed.commit()
     barrier = threading.Barrier(2)
-    results: list[int] = []
 
-    def run(service: HomeAssistantService) -> None:
-        barrier.wait()
-        results.append(service.entities(refresh=True).total)
+    def run() -> int:
+        with Session(engine) as session:
+            service = HomeAssistantService(
+                session, transport=httpx.MockTransport(slow_transport),
+                websocket_connector=lambda _: FakeSocket(),
+            )
+            barrier.wait(timeout=5)
+            return service.entities(refresh=True).total
 
-    threads = [threading.Thread(target=run, args=(service,)) for service in (first, second)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(timeout=5)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [executor.submit(run) for _ in range(2)]
+        results = [future.result(timeout=5) for future in futures]
+    engine.dispose()
 
     assert results == [2, 2]
     assert request_count == 2  # one /config and one /states request for the shared sync

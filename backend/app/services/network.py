@@ -6,15 +6,15 @@ from uuid import UUID
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
-from app.models.integration_setting import IntegrationSetting
 from app.models.asset_engine import Asset, AssetType, Location, Product
+from app.models.integration_setting import IntegrationSetting
 from app.models.network import (
     NetworkAddress,
+    NetworkAddressChange,
     NetworkConnection,
     NetworkDevice,
     NetworkInterface,
     NetworkObservedAddress,
-    NetworkAddressChange,
     NetworkSegment,
 )
 from app.repositories.network import NetworkRepository
@@ -43,8 +43,8 @@ from app.schemas.network import (
     NetworkTopologyEdgeRead,
     NetworkTopologyNodeRead,
     NetworkTopologyRead,
+    normalize_hostname,
 )
-
 from app.schemas.release import FritzBoxDeviceRead
 
 
@@ -635,12 +635,19 @@ class NetworkService:
             observed.address,
             preferred_id=documented.segment_id if documented else None,
         )
+        # Discovery labels are not necessarily DNS hostnames (e.g. FRITZ!Box
+        # reports underscores). Keep the raw observation, and never overwrite a
+        # valid documented hostname with an invalid discovery label.
+        try:
+            hostname = normalize_hostname(observed.hostname)
+        except ValueError:
+            hostname = None
         payload = NetworkAddressWrite(
             interface_id=observed.interface_id,
             segment_id=segment_id,
             address=observed.address,
             assignment_type=self._assignment_type(observed.assignment_type),
-            hostname=observed.hostname,
+            hostname=hostname,
             is_primary=documented.is_primary if documented else True,
             notes=documented.notes if documented else "Aus FRITZ!Box übernommen",
         )
@@ -666,7 +673,8 @@ class NetworkService:
             documented.segment_id = payload.segment_id
             documented.address = payload.address
             documented.assignment_type = payload.assignment_type.value
-            documented.hostname = payload.hostname
+            if payload.hostname is not None:
+                documented.hostname = payload.hostname
             documented.is_primary = payload.is_primary
             documented.notes = payload.notes
             documented.updated_at = now

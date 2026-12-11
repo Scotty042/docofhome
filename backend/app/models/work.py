@@ -91,6 +91,23 @@ class WorkItem(SQLModel, table=True):
             name="ck_work_items_recurrence_mode",
         ),
         CheckConstraint(
+            "recurrence_interval IS NULL OR "
+            "(recurrence_interval >= 1 AND recurrence_interval <= 3650)",
+            name="ck_work_items_recurrence_interval",
+        ),
+        CheckConstraint(
+            "recurrence_unit IS NULL OR recurrence_unit IN ('days', 'weeks', 'months', 'years')",
+            name="ck_work_items_recurrence_unit",
+        ),
+        CheckConstraint(
+            "(recurrence_interval IS NULL) = (recurrence_unit IS NULL)",
+            name="ck_work_items_recurrence_pair",
+        ),
+        CheckConstraint(
+            "recurrence_basis IN ('completion', 'scheduled')",
+            name="ck_work_items_recurrence_basis",
+        ),
+        CheckConstraint(
             "calendar_months IS NULL OR (calendar_months >= 1 AND calendar_months <= 120)",
             name="ck_work_items_calendar_months",
         ),
@@ -127,6 +144,9 @@ class WorkItem(SQLModel, table=True):
     due_at: datetime | None = Field(default=None, index=True)
     recurrence_days: int | None = Field(default=None, ge=1, le=3650)
     recurrence_mode: str = Field(default="none", index=True, max_length=20)
+    recurrence_interval: int | None = Field(default=None, ge=1, le=3650)
+    recurrence_unit: str | None = Field(default=None, max_length=20)
+    recurrence_basis: str = Field(default="completion", max_length=20)
     calendar_months: int | None = Field(default=None)
     calendar_day: int | None = Field(default=None, ge=1, le=31)
     calendar_month: int | None = Field(default=None, ge=1, le=12)

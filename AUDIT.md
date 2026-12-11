@@ -1,3 +1,58 @@
+# Prüfung 1.12.2 – Stabilitätsrelease – 11. Dezember 2026
+
+## Finale Docker-/Linux-Validierung
+
+- Basis: tatsächliches Release `DocOfHome-1.12.1.zip`, SHA-256 `c376c5299fbea3d551a7e7d75b66d28dd0f1b8a42cbeff946b7909fb485fee16`.
+- Docker Desktop/WSL 2, Linux-Engine 29.10.1, Python 3.13.5, Node 22.16. Keine produktiven Daten oder Integrationen, keine Veröffentlichung.
+- **Backend: 420 von 420 Tests bestanden, 0 Fehler, 0 übersprungen (10:02 Minuten).** Alle 418 vorherigen Tests sind weiterhin enthalten; die 30 zuvor fehlschlagenden sind erfolgreich. Ein neuer Rollback-Test und eine zusätzliche Netzwerk-Testvariante ergänzen die Abdeckung.
+- **Frontend: 257 von 257 Tests in 72 Dateien bestanden**, Vue-Typprüfung und Vite-Build erfolgreich. Vollständiger Docker-Build, beide Compose-Konfigurationen sowie frischer Containerstart bestanden.
+- Alle 41 zusätzlichen Prüfskripte bestanden. `alembic upgrade head` und `alembic check` erfolgreich; keine Schema-Abweichungen mehr (zuvor 13). Head bleibt 0065. Neue Transaktionsprüfung belegt Rollback der Schemaänderung samt Revision bei ungültigen Fremdschlüsseln; normale FK-Regeln bleiben aktiv.
+- Praktisches Upgrade von echten 1.12.1- und 1.12.0-Images auf 1.12.2 jeweils mit separater befüllter SQLite-Testdatenbank: Integrität, Zeiterfassung, Wartungs-/Audit-Historie, Folgetermin, Filter, Backup, Wiederherstellung und Neustart erfolgreich. Keine historischen Daten erfunden. Testvolumes danach gelöscht.
+- Verbleibende nicht blockierende Altlasten: Ruff (App/Tests) 109 Beanstandungen statt 110, Mypy 79 Beanstandungen in 15 Dateien, unveränderte 5 npm-Audit-Hinweise (4 hoch, 1 moderat) der unveränderten Abhängigkeiten; 90 Warnungen im Backendtestlauf. Kein vollständiges statisches oder Sicherheits-Quality-Gate behauptet.
+
+Die vorherige Prüfung von 1.12.1 ist unten unverändert als historische Dokumentation erhalten.
+
+---
+
+# Prüfung 1.12.1 – Zeiterfassung, Dialoge, Audit und Wiederholungen – 11. Dezember 2026
+
+## Basis und Testumgebung
+
+- Ausgangsarchiv `DocOfHome-1.12.0.zip`, 844 Dateien, SHA-256 `16c3b82bb315aa4197faba1822b9271d359317f22317fab1d8c45e4b826c84d1`; Prüfsumme stimmt mit der mitgelieferten SHA-256-Datei überein. Separater Arbeitsordner; alle Basisdateien vorhanden. Der 1.12.0-Vergleichsordner wurde byteweise gegen das Archiv geprüft (0 Abweichungen).
+- Windows, Python 3.14.7 in isolierter Projektumgebung, SQLModel 0.0.50, SQLAlchemy 2.1.10, Alembic 1.16.5 und pytest 8.4.2; Node 24.22.3 und pnpm 11.25.0. Die Docker-Zielumgebung verwendet Python 3.13 und Node 22; diese Laufzeiten sind hier nicht als Docker-Container verfügbar.
+- Keine produktiven Daten verwendet, keine produktive Installation, kein Push und keine GitHub-Veröffentlichung.
+
+## Ergebnisse
+
+| Prüfung | Ergebnis |
+| --- | --- |
+| Frontend: Vitest, 72 Dateien | 257 bestanden, 0 fehlgeschlagen |
+| Vue-Typprüfung und Vite-Produktionsbuild | Erfolgreich; bekannte Warnung über große JS/CSS-Bundles |
+| MDI-Icons | 290 erfolgreich geprüft |
+| Syntax, Versions- und Releasevertrag | 234 TypeScript-/Vue-Skripteinheiten; Version 1.12.1 und Releasevertrag erfolgreich |
+| Gezieltes Backend nach den letzten Korrekturen (WorkService, Audit/REST, Kalender, Timer, MCP) | 54 bestanden, 2 abgewählt (ältere Windows-Backup-Prüfungen) |
+| Anschließender Audit-Regressionstestlauf | 6 bestanden, darunter der zusätzliche Vorher-/Nachher- und Rollback-Test |
+| Backend-Gesamtlauf 1.12.0 (unveränderte Basis) | 373 bestanden, 35 fehlgeschlagen |
+| Erster 1.12.1-Backend-Gesamtlauf | 381 bestanden, 35 fehlgeschlagen; Fehleridentitäten exakt gleich mit 1.12.0 |
+| Migration 0065, 0064→0065→0064→0065 | Erfolgreich, Bestandsdaten und Durchführungshistorie erhalten; keine erfundenen Audit-Einträge; neu protokollierte Aktionen und SQL-Schutz geprüft |
+| Historische Python-Prüfskripte (`scripts/check-*.py`) | 19 direkt erfolgreich, 0062 und 0063 anschließend erfolgreich erneut geprüft (21/41); 20 ältere Migrationsskripte scheitern unter Windows beim Löschen noch geöffneter temporärer SQLite-Dateien |
+| Frische Datenbank `alembic upgrade head` | Erfolgreich bis 0065 |
+| `alembic check` | Alt-Abweichungen in Home-Assistant-/Netzwerk-/Smart-Meter-Indizes und -Schema; bei 1.12.0 und 1.12.1 identisch, keine neue 0065-Abweichung |
+| Ruff | Gezielte Prüfung der neuen/geänderten Kernmodule und Tests erfolgreich; Gesamtlauf meldet dieselben 110 Beanstandungen wie die Basis |
+| Mypy gesamt | Nicht grün: bestehende Typfehler u. a. in Elektro, Produktbildern, Netzwerk, MCP und Windows-spezifischem Unix-Socket; kein vollständiger grüner Lauf behauptet |
+| Docker/Compose | Beide Compose-Dateien als YAML gültig. `docker compose config` und `docker version` nicht ausführbar (Docker nicht installiert); WSL ebenfalls nicht installiert. Dockerbuild und Containerstart damit nicht geprüft |
+
+Die identischen 35 fehlschlagenden Gesamttests betreffen u. a. alte Elektro-/Topologie-/Integrationsmigrationen, Elektro- und Netzwerkregressionen sowie POSIX-Dateimodi und das Ersetzen einer geöffneten SQLite-Datei unter Windows. Die Kalenderprüfung wurde anschließend gezielt auf den neuen Modus `scheduled` umgestellt und erfolgreich erneut ausgeführt. Die übrigen Altfehler sind nicht als Teil von 1.12.1 korrigiert worden. Nicht als vollständigen produktiven Quality-Gate-Freigabestatus interpretieren (`full_quality_gate_passed: false`).
+
+## Fachliche Regressionen
+
+- Vor dem Audit-Fix einen Test mit bereits gespeichertem Arbeitslauf, Dashboard-Singleton und Wartung ausgeführt: SQLAlchemy/SQLite meldete bei der Arbeitslauf-ID `Error binding parameter 1: type 'UUID' is not supported`. Der Test und die globale REST-Abfrage bestehen nach typgerechter ID-Auflösung. Eine bestehende globale Historie kann damit wieder gelesen werden, ohne historische Daten neu zu erzeugen.
+- Audit-Ereignisse mit Quelle und Akteur werden zusammen mit der fachlichen Transaktion gespeichert. Vorher-/Nachher-Werte, Lösch-Snapshots, erledigte/abgebrochene/wiedereröffnete Tätigkeiten, Timer-Ende, API-Filter, MCP-Schreibzugriffe und Redigierung (auch alter verschachtelter JSON-Werte bei Abruf/Export) geprüft. Datenbank-Trigger verhindern UPDATE, DELETE und INSERT OR REPLACE vorhandener Audit-IDs. Alte Audit-Datensätze bleiben physisch unverändert.
+- Wiederkehrende Aufgaben, Wartungen und Termine behalten ihre Identität und Historie. Geplante und tatsächliche Berechnung, Leertage/Einmaligkeit, Wochen, Monate, Jahres-/Schaltjahrgrenzen, Kalender-Monatsende und nachträgliche Änderung geprüft. Die Migration enthält eine Prüfung mit tatsächlich auf 0065 migrierter und befüllter SQLite-Datenbank.
+- UI-Änderungen durch Frontend-Regressionen und Produktionsbuild geprüft. Der globale `!important`-Maximalbreiten-Override war eine konkrete Ursache zu großer Dialoge und wurde entfernt. Kein zusätzlicher visueller Browser-Ende-zu-Ende-Lauf durchgeführt.
+
+---
+
 # Prüfung 1.11.0 – Monats-CSV und Authentik-Vorbereitung – 17. November 2026
 
 - 49 gezielte Backendtests bestanden: Zeiterfassung und MCP-Rechte, Export/Monatsgrenzen in mehreren Zeitzonen, automatische Wiederholung und Nachholung, Nextcloud-Fehler mit unveränderter Wiederholungsdatei, API/Download, Backup und Wiederherstellung einschließlich alter Backups. Proxy-Konfigurationsverträge nach Ergänzung der Origin-Prüfung erneut bestanden.

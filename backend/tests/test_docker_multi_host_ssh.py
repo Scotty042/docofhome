@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlmodel import Session, select
 
 from app.connectors import docker_ssh
@@ -165,7 +166,9 @@ def test_migration_copies_legacy_socket_configuration(tmp_path, monkeypatch):
             "FROM docker_hosts"
         ).fetchone()
         assert row == ("socket", "/custom/docker.sock", asset_id, 60)
-        assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == ("0061",)
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == (
+            ScriptDirectory.from_config(config).get_current_head(),
+        )
 
 
 def test_forced_command_only_returns_docker_snapshot(monkeypatch, capsys):

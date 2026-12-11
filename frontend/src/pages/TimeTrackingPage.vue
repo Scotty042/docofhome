@@ -7,8 +7,8 @@ interface Interval { id: string; ticket: string; customer: string; info: string;
 const items = ref<Interval[]>([])
 const ticket = ref(''), customer = ref(''), info = ref(''), error = ref(''), busy = ref(false)
 const now = ref(Date.now() / 1000)
-const range = ref('30')
-const initialRange = quickRange('30')
+const range = ref('today')
+const initialRange = quickRange('today')
 const from = ref(initialRange[0]), to = ref(initialRange[1])
 const active = computed(() => items.value.find(i => i.running))
 const bounds = computed(() => rangeBounds(from.value, to.value))
@@ -24,7 +24,7 @@ const groups = computed(() => summarizeActivities(visible.value, bounds.value, n
 const total = computed(() => visible.value.reduce((sum, i) => sum + seconds(i), 0))
 const recent = computed(() => activitiesToday(items.value, now.value))
 const days = computed(() => groupByDay(items.value, bounds.value, now.value))
-const grouping = ref(false), sortKey = ref<HistorySort>('start'), sortDirection = ref<SortDirection>('desc')
+const grouping = ref(true), sortKey = ref<HistorySort>('start'), sortDirection = ref<SortDirection>('desc')
 const columns: { key: HistorySort; title: string }[] = [
   { key: 'ticket', title: 'Tätigkeit/Ticketnr' }, { key: 'customer', title: 'Kundenname / weitere Info' },
   { key: 'start', title: 'Anfang' }, { key: 'end', title: 'Ende' }, { key: 'seconds', title: 'Dauer' },
@@ -217,8 +217,8 @@ onUnmounted(() => { clearInterval(tick); clearInterval(poll) })
       </v-card-text>
     </v-card>
     <TimeExportCard />
-    <v-dialog v-model="editor" max-width="640" :persistent="busy">
-      <v-card :title="editingId ? 'Arbeitslauf bearbeiten' : 'Manueller Arbeitslauf'">
+    <v-dialog v-model="editor" width="calc(100vw - 32px)" max-width="620" scrollable :persistent="busy">
+      <v-card class="compact-work-dialog" :title="editingId ? 'Arbeitslauf bearbeiten' : 'Manueller Arbeitslauf'">
         <v-form @submit.prevent="saveInterval">
           <v-card-text>
             <v-alert v-if="editError" type="error" class="mb-4" role="alert">{{ editError }}</v-alert>
@@ -239,7 +239,7 @@ onUnmounted(() => { clearInterval(tick); clearInterval(poll) })
         </v-form>
       </v-card>
     </v-dialog>
-    <v-dialog v-model="deleteDialog" max-width="560" :persistent="busy">
+    <v-dialog v-model="deleteDialog" width="calc(100vw - 32px)" max-width="520" scrollable :persistent="busy">
       <v-card title="Arbeitslauf löschen?">
         <v-card-text>
           <v-alert v-if="deleteError" type="error" role="alert" class="mb-4">{{ deleteError }}</v-alert>
@@ -268,4 +268,8 @@ onUnmounted(() => { clearInterval(tick); clearInterval(poll) })
 .day-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 24px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); }
 .history-table { overflow-x: auto; }
 .history-info { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 180px; }
+.compact-work-dialog { max-height: min(760px, calc(100dvh - 48px)); }
+.compact-work-dialog > .v-form { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.compact-work-dialog .v-card-text { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.compact-work-dialog .v-card-actions { flex: 0 0 auto; }
 </style>

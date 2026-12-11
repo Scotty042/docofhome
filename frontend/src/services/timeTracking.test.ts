@@ -22,7 +22,7 @@ describe('ticket and daily durations', () => {
 import { quickRange, rangeBounds, localDateTime } from './timeTracking'
 describe('history ranges', () => {
   const today = new Date(2026, 10, 12, 14, 30)
-  it('defaults to 30 calendar days including today', () => {
+  it('supports today as the page default and rolling calendar ranges', () => {
     expect(quickRange('30', today)).toEqual(['2026-10-14', '2026-11-12'])
     expect(quickRange('7', today)).toEqual(['2026-11-06', '2026-11-12'])
     expect(quickRange('today', today)).toEqual(['2026-11-12', '2026-11-12'])

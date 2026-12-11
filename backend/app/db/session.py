@@ -16,4 +16,6 @@ def get_session() -> Generator[Session]:
     """Provide a database session for FastAPI dependencies."""
 
     with Session(engine) as session:
+        session.info["audit_actor"] = "Lokaler Benutzer"
+        session.info["audit_source"] = "api"
         yield session

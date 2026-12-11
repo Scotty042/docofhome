@@ -1,18 +1,24 @@
 # DocOfHome – Projektstatus
 
-Stand: 6. Dezember 2026  
-Release: **1.12.0**  
-Alembic-Head: **`0064`**
+Stand: 11. Dezember 2026  
+Release: **1.12.2**  
+Alembic-Head: **`0065`**
 
 DocOfHome ist als selbst gehostete Hausdokumentation mit den Bereichen Assets, Elektro, Netzwerk, Verbrauch, Wartung, Kochbuch, Bilder, Dokumente und Dienste/Container aufgebaut. Die Module sind separat aktivierbar. Aktivierte Module bleiben in der gruppierten Navigation erreichbar; die Hauptmenü-Auswahl steuert den Schnellzugriff.
 
 ## Aktueller technischer Stand
 
+- Stabilitätsrelease 1.12.2: transaktionale historische SQLite-Migrationen mit Integritätsprüfung, konsistente ORM-Metadaten und robuste FRITZ!Box-IP-Übernahme; bestehende Validierungen bleiben erhalten.
+- Zeiterfassung startet im Zeitraum Heute und gruppiert den Verlauf standardmäßig nach Kunde; Arbeitslaufdialoge sind kompakt und intern scrollbar.
+- Wartungs-, Aufgaben- und Historiendialoge sind zentriert, responsiv begrenzt und scrollen lange Inhalte innerhalb des Dialogs.
+- Aufgaben, Wartungen und Termine unterstützen individuelle Wiederholungen in Tagen, Wochen, Monaten oder Jahren sowie die Berechnung ab Durchführung oder geplantem Termin. Migration `0065` erhält bestehende Pläne und Historien.
+- Globale, unveränderliche Änderungshistorie mit Vorher-/Nachher-Werten, redigierten Zugangsdaten, Akteur/Quelle, erweiterten Filtern und erfassten MCP-Schreibzugriffen. Frühere fehlende Ereignisse werden nicht nachträglich erfunden.
+
 - Filament-Regalplan für R2–R4 mit 120 Plätzen, Lagerhinweis-Suche für beide Formate, optionalem Hex-Code und Mehrfarbig-Markierung. Migration `0064`.
 - Grün und Blau stehen jeweils in einem hellen und dunklen Design zur Auswahl.
 
 - Monatlicher CSV-Export mit eigenem Schalter, lokal und optional Nextcloud; Status, Downloads, Wiederholung und Backup/Wiederherstellung der Exporte.
-- Gruppierung nach Kunde als Checkbox, gemeinsame Tabellenüberschriften einmal je Tag.
+- Gruppierung nach Kunde als standardmäßig aktivierte Checkbox, gemeinsame Tabellenüberschriften einmal je Tag.
 - Optionale separate Compose-/SWAG-/Authentik-Vorlagen vorbereitet; keine automatische Freigabe und kein Authentik-Dienst installiert.
 
 - Zeiterfassung mit Sortierung innerhalb der Tagesgruppen, optionaler Kundengruppierung mit Kundensummen, Kundenname in den Tätigkeitssummen und gespeicherter BCS-Markierung. Migration `0063`.
@@ -25,7 +31,7 @@ DocOfHome ist als selbst gehostete Hausdokumentation mit den Bereichen Assets, E
 
 - Zeiterfassungsverlauf mit Datumsüberschriften und Tagessummen; Tätigkeit/Ticketnr und Kunde nebeneinander; Wiederaufnahme nur für Tätigkeiten mit Arbeitszeit heute.
 
-- Verlauf der Zeiterfassung mit Standard letzte 30 Tage, Schnellauswahl und Von/Bis; manuelle Arbeitsläufe und nachträgliche Änderungen mit erlaubten Überschneidungen.
+- Verlauf der Zeiterfassung mit Standard Heute, Schnellauswahl und Von/Bis; manuelle Arbeitsläufe und nachträgliche Änderungen mit erlaubten Überschneidungen.
 
 - Ticketbasierte Zeiterfassung mit einzelnen Arbeitsläufen, Start/Pause/Ende, Wiederaufnahme, Ticket- und Tagessummen; zehn MCP-Werkzeuge und Datenexport. Migration `0062`.
 

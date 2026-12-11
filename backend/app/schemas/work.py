@@ -30,6 +30,18 @@ class RecurrenceMode(StrEnum):
     CALENDAR = "calendar"
 
 
+class RecurrenceUnit(StrEnum):
+    DAYS = "days"
+    WEEKS = "weeks"
+    MONTHS = "months"
+    YEARS = "years"
+
+
+class RecurrenceBasis(StrEnum):
+    COMPLETION = "completion"
+    SCHEDULED = "scheduled"
+
+
 class WorkActivityKind(StrEnum):
     GENERAL = "general"
     MAINTENANCE = "maintenance"
@@ -99,6 +111,9 @@ class WorkItemWrite(BaseModel):
     due_at: datetime | None = None
     recurrence_days: int | None = Field(default=None, ge=1, le=3650)
     recurrence_mode: RecurrenceMode = RecurrenceMode.NONE
+    recurrence_interval: int | None = Field(default=None, ge=1, le=3650)
+    recurrence_unit: RecurrenceUnit | None = None
+    recurrence_basis: RecurrenceBasis = RecurrenceBasis.COMPLETION
     calendar_months: int | None = None
     calendar_day: int | None = Field(default=None, ge=1, le=31)
     calendar_month: int | None = Field(default=None, ge=1, le=12)
@@ -129,34 +144,75 @@ class WorkItemWrite(BaseModel):
                 "Ein Eintrag kann entweder einem Bezugsobjekt oder einem bestehenden Objekt "
                 "zugeordnet werden"
             )
-        if self.recurrence_days is not None and self.recurrence_mode == RecurrenceMode.NONE:
-            self.recurrence_mode = RecurrenceMode.INTERVAL
-        if self.item_type == WorkItemType.TASK and self.recurrence_mode != RecurrenceMode.NONE:
-            raise ValueError("Wiederholungen sind nur für Wartungen zulässig")
-        if self.recurrence_mode == RecurrenceMode.INTERVAL:
-            if self.recurrence_days is None:
-                raise ValueError("Intervallwiederholungen benötigen eine Anzahl Tage")
-            if (
-                any(
-                    value is not None
-                    for value in (self.calendar_months, self.calendar_day, self.calendar_month)
-                )
-                or self.calendar_last_day
-            ):
+        # Accept the 1.12.0 wire format and materialize the semantic interval fields.
+        # New clients send recurrence_interval/unit; old clients may still send only
+        # recurrence_days or calendar_months.
+        if self.recurrence_interval is None and self.recurrence_unit is None:
+            if self.recurrence_days is not None and self.calendar_months is not None:
                 raise ValueError("Intervall- und Kalenderwiederholung dürfen nicht gemischt werden")
-        if self.recurrence_mode == RecurrenceMode.CALENDAR:
-            if self.recurrence_days is not None:
-                raise ValueError("Kalenderwiederholungen verwenden kein Tagesintervall")
-            if self.calendar_months is None or not 1 <= self.calendar_months <= 120:
-                raise ValueError("Das Monatsintervall muss zwischen 1 und 120 liegen")
-            if (self.calendar_day is None) == (not self.calendar_last_day):
-                raise ValueError("Kalenderwiederholung benötigt Kalendertag oder Monatsende")
-        if self.recurrence_mode == RecurrenceMode.NONE:
+            if self.recurrence_days:
+                self.recurrence_interval = self.recurrence_days
+                self.recurrence_unit = RecurrenceUnit.DAYS
+            elif self.calendar_months is not None:
+                if not 1 <= self.calendar_months <= 120:
+                    raise ValueError("Das Monatsintervall muss zwischen 1 und 120 liegen")
+                if self.calendar_months % 12 == 0:
+                    self.recurrence_interval = self.calendar_months // 12
+                    self.recurrence_unit = RecurrenceUnit.YEARS
+                else:
+                    self.recurrence_interval = self.calendar_months
+                    self.recurrence_unit = RecurrenceUnit.MONTHS
+            elif self.recurrence_mode != RecurrenceMode.NONE:
+                raise ValueError("Wiederholung benötigt Anzahl und Einheit")
+        elif self.recurrence_interval is None or self.recurrence_unit is None:
+            raise ValueError("Wiederholung benötigt Anzahl und Einheit")
+
+        if self.recurrence_interval is not None and self.recurrence_unit is not None:
+            every = self.recurrence_interval
+            if self.recurrence_unit == RecurrenceUnit.DAYS:
+                if every > 3650:
+                    raise ValueError("Das Wiederholungsintervall darf höchstens 3650 Tage betragen")
+                self.recurrence_mode = RecurrenceMode.INTERVAL
+                self.recurrence_days = every
+            elif self.recurrence_unit == RecurrenceUnit.WEEKS:
+                if every * 7 > 3650:
+                    raise ValueError("Wiederholungsintervall: höchstens 521 Wochen")
+                self.recurrence_mode = RecurrenceMode.INTERVAL
+                self.recurrence_days = every * 7
+            elif self.recurrence_unit == RecurrenceUnit.MONTHS:
+                if every > 120:
+                    raise ValueError("Wiederholungsintervall: höchstens 120 Monate")
+                self.recurrence_mode = RecurrenceMode.CALENDAR
+                self.recurrence_days = None
+                self.calendar_months = every
+            else:
+                if every * 12 > 120:
+                    raise ValueError("Das Wiederholungsintervall darf höchstens 10 Jahre betragen")
+                self.recurrence_mode = RecurrenceMode.CALENDAR
+                self.recurrence_days = None
+                self.calendar_months = every * 12
+
+            if self.recurrence_mode == RecurrenceMode.INTERVAL:
+                self.calendar_months = None
+                self.calendar_day = None
+                self.calendar_month = None
+                self.calendar_last_day = False
+            else:
+                # Retain a valid legacy representation for older 1.12.0 consumers.
+                if self.calendar_last_day:
+                    self.calendar_day = None
+                else:
+                    self.calendar_day = self.calendar_day or 1
+        else:
+            self.recurrence_mode = RecurrenceMode.NONE
             self.recurrence_days = None
+            self.recurrence_interval = None
+            self.recurrence_unit = None
             self.calendar_months = None
             self.calendar_day = None
             self.calendar_month = None
             self.calendar_last_day = False
+            self.recurrence_basis = RecurrenceBasis.COMPLETION
         return self
 
 
@@ -180,6 +236,9 @@ class WorkItemRead(BaseModel):
     due_at: datetime | None
     recurrence_days: int | None
     recurrence_mode: RecurrenceMode
+    recurrence_interval: int | None
+    recurrence_unit: RecurrenceUnit | None
+    recurrence_basis: RecurrenceBasis
     calendar_months: int | None
     calendar_day: int | None
     calendar_month: int | None

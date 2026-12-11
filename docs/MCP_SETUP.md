@@ -13,6 +13,17 @@ MCP-Änderungen von Bezugsobjekten erhalten das vorhandene `profile`, Änderunge
 von Tätigkeiten erhalten `activity_kind`. `create_activity` nimmt zusätzlich die
 Tätigkeitsart entgegen. Vorhandene Werkzeuge und Berechtigungsstufen bleiben erhalten.
 
+Ab 1.12.1 unterstützen `create_activity` und `update_activity` individuelle
+Wiederholungen: `recurrence_every` (Anzahl), `recurrence_unit` (`days`, `weeks`,
+`months`, `years` oder `none`) und `recurrence_basis` (`completion` für tatsächliche
+Durchführung, `scheduled` für den geplanten Termin). `create_activity` nimmt außerdem
+`item_type` (`maintenance` oder `task`) entgegen. Nicht übergebene Werte bleiben beim
+Bearbeiten erhalten; `recurrence_unit=none` macht den Eintrag einmalig. Die
+Durchführungshistorie bleibt erhalten. `log_activity` setzt bei offenen wiederkehrenden
+Einträgen den Folgetermin; `add_history_entry` bleibt die reine Nachpflege ohne Änderung
+der Fälligkeit. MCP-Schreibvorgänge erscheinen in der globalen Änderungshistorie mit der
+Quelle MCP. Zugangstokens und andere Zugangsdaten werden darin nicht gespeichert.
+
 ## Einrichtung
 
 Seit 1.7.9 umfasst MCP zusätzlich Kochbuch, Wiki, Notizen, Assets, Orte, Stammdaten,

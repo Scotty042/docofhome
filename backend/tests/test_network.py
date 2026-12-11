@@ -268,8 +268,12 @@ def test_release_1_7_hostname_and_interface_speed_validation() -> None:
         )
 
 
-def test_release_1_7_ip_reconciliation_keeps_documented_address(network_session: Session) -> None:
+@pytest.mark.parametrize("documented_hostname", [None, "repeater.home"])
+def test_release_1_7_ip_reconciliation_keeps_documented_address(
+    network_session: Session, documented_hostname: str | None,
+) -> None:
     from app.models.integration_setting import IntegrationSetting
+    from app.models.network import NetworkObservedAddress
     from app.schemas.network import NetworkIpStatus
     from app.schemas.release import FritzBoxDeviceRead
 
@@ -290,6 +294,7 @@ def test_release_1_7_ip_reconciliation_keeps_documented_address(network_session:
             interface_id=interface.id,
             address="192.168.178.3",
             assignment_type=NetworkAssignmentType.STATIC,
+            hostname=documented_hostname,
             is_primary=True,
         )
     )
@@ -320,6 +325,10 @@ def test_release_1_7_ip_reconciliation_keeps_documented_address(network_session:
     refreshed = service.list_ip_overview(device_id=device.id)[0]
     assert refreshed.status == NetworkIpStatus.MATCH
     assert refreshed.documented_address == "192.168.178.1"
+    assert service.repository.get_address(documented.id).hostname == documented_hostname
+    observation = network_session.get(NetworkObservedAddress, row.observed_address_id)
+    assert observation is not None
+    assert observation.hostname == "fritz.repeater_600-1"
 
 
 def test_ip_overview_relinks_stale_observation_by_normalized_mac(network_session: Session) -> None:

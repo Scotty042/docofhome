@@ -18,7 +18,7 @@ for path in sorted(ROOT.rglob('*')):
         continue
     if path.is_symlink() or not path.is_file():
         continue
-    if path.name in {'.DS_Store', '.env'} or path.suffix in {'.pyc', '.pyo', '.sqlite3', '.db', '.key', '.pem', '.token'}:
+    if path.name in {'.DS_Store', '.env', 'pnpm-lock.yaml'} or path.suffix in {'.pyc', '.pyo', '.sqlite3', '.db', '.key', '.pem', '.token'}:
         continue
     paths.append(path)
 with ZipFile(package, 'w', ZIP_DEFLATED, compresslevel=9) as archive:

@@ -1,4 +1,5 @@
 import json
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -314,13 +315,25 @@ def audit_events(
     object_type: str | None = None,
     object_id: str | None = None,
     action: str | None = None,
+    actor: str | None = None,
+    source: str | None = None,
+    query: Annotated[str | None, Query(alias="q", max_length=200)] = None,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
     limit: Annotated[int, Query(ge=1, le=1000)] = 200,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[AuditEventRead]:
     return PortabilityService(session).audit_events(
         object_type=object_type,
         object_id=object_id,
         action=action,
+        actor=actor,
+        source=source,
+        query=query,
+        date_from=date_from,
+        date_to=date_to,
         limit=limit,
+        offset=offset,
     )
 
 

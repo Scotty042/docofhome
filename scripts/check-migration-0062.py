@@ -4,6 +4,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+from contextlib import closing
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,18 +15,19 @@ with tempfile.TemporaryDirectory(prefix='docofhome-0062-') as directory:
                        cwd=ROOT / 'backend', env=env, check=True, capture_output=True)
     migrate('0061')
     database = Path(directory) / 'database/jarvis.sqlite3'
-    seed = '''
-from sqlmodel import Session
-from app.db.session import engine
-from app.models.application_setting import ApplicationSetting
-with Session(engine) as session:
-    session.add(ApplicationSetting(id=1, installation_name="Test", timezone="Europe/Berlin", enabled_modules_json='["assets"]',
-                                   main_menu_modules_json='["assets"]'))
-    session.commit()
-'''
-    subprocess.run([sys.executable, '-c', seed], cwd=ROOT/'backend', env=env, check=True)
+    # Seed the historical schema directly; the current ORM's audit columns only
+    # exist after 0065 and must not be used before the upgrade under test.
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute(
+            "INSERT INTO application_settings (id, installation_name, language, timezone, theme, "
+            "enabled_modules_json, main_menu_modules_json, online_product_image_search_enabled, "
+            "product_image_source_wikimedia_enabled, product_image_source_duckduckgo_enabled, "
+            "created_at, updated_at) VALUES (1, 'Test', 'de', 'Europe/Berlin', 'dark', "
+            "?, ?, 0, 1, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+            ('["assets"]', '["assets"]'),
+        )
     migrate('0062')
-    with sqlite3.connect(database) as db:
+    with closing(sqlite3.connect(database)) as db, db:
         assert db.execute('SELECT version_num FROM alembic_version').fetchone()[0] == '0062'
         values = db.execute('SELECT enabled_modules_json, main_menu_modules_json FROM application_settings').fetchone()
         import json
@@ -38,7 +40,7 @@ with Session(engine) as session:
         else:
             raise AssertionError('Two running intervals were accepted')
     migrate('0061', 'downgrade')
-    with sqlite3.connect(database) as db:
+    with closing(sqlite3.connect(database)) as db, db:
         assert json.loads(db.execute('SELECT enabled_modules_json FROM application_settings').fetchone()[0]) == ['assets']
     migrate('0062')
 print('Migration 0062: upgrade, downgrade, module decisions and single timer verified.')

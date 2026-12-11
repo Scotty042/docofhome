@@ -2,12 +2,10 @@
 
 import time
 from datetime import datetime
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, StrictBool, field_validator, model_validator
-from sqlalchemy import update
-from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
@@ -54,22 +52,20 @@ def start(data: StartRequest, session: SessionDep) -> WorkInterval:
 
 @router.post("/{interval_id}/{action}", response_model=WorkInterval)
 def stop(interval_id: str, action: Literal["pause", "end"], session: SessionDep) -> WorkInterval:
-    result = session.execute(
-        update(WorkInterval)
-        .where(
-            col(WorkInterval.id) == interval_id,
-            col(WorkInterval.running).is_(True),
-        )
-        .values(ended_at=time.time(), running=False, completed=action == "end")
-    )
-    if cast(CursorResult[Any], result).rowcount != 1:
+    # Keep the original single-writer protection while using the ORM audit path.
+    session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    interval = session.get(WorkInterval, interval_id)
+    if interval is None or not interval.running:
         session.rollback()
         raise HTTPException(
             409, "Dieser Arbeitslauf läuft nicht mehr. Bitte Ansicht aktualisieren."
         )
+    interval.ended_at = time.time()
+    interval.running = False
+    interval.completed = action == "end"
+    session.add(interval)
     session.commit()
-    interval = session.get(WorkInterval, interval_id)
-    assert interval is not None
+    session.refresh(interval)
     return interval
 
 

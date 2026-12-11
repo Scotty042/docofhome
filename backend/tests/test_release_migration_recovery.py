@@ -59,4 +59,4 @@ def test_release_migration_recovers_stale_sqlite_batch_table(
     assert "_alembic_tmp_work_items" not in tables
     assert "recurrence_mode" in columns
     assert preserved_title == ("Must survive recovery",)
-    assert revision == ("0026",)
+    assert revision == ("0065",)

@@ -360,6 +360,7 @@ def test_asset_creation_repairs_missing_code_counter(tmp_path: Path) -> None:
                 code_prefix="SRA",
             )
         )
+        session.flush()  # Parent must exist before the dependent asset is inserted.
         session.add(
             Asset(
                 name="Existing relay",

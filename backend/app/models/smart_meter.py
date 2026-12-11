@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, Index, UniqueConstraint, text
+from sqlalchemy import CheckConstraint, Index, Text, UniqueConstraint, text
 from sqlmodel import Field, SQLModel
 
 
@@ -30,11 +30,13 @@ class SmartMeterMeasurementPoint(SQLModel, table=True):
             unique=True,
             sqlite_where=text("deleted_at IS NULL"),
         ),
+        Index("ix_smart_meter_measurement_points_asset", "smart_meter_asset_id"),
+        Index("ix_smart_meter_measurement_points_connection", "connection_id"),
     )
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
-    smart_meter_asset_id: UUID = Field(foreign_key="assets.id", index=True)
-    connection_id: UUID = Field(foreign_key="electrical_connections.id", index=True)
+    smart_meter_asset_id: UUID = Field(foreign_key="assets.id")
+    connection_id: UUID = Field(foreign_key="electrical_connections.id")
     channel_name: str = Field(max_length=50)
     name: str = Field(max_length=150)
     phase: str | None = Field(default=None, max_length=2)
@@ -42,7 +44,7 @@ class SmartMeterMeasurementPoint(SQLModel, table=True):
     inverted: bool = False
     transformer_nominal_current_a: float | None = Field(default=None, gt=0, le=100000)
     transformer_ratio: str | None = Field(default=None, max_length=80)
-    notes: str | None = None
+    notes: str | None = Field(default=None, sa_type=Text)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     deleted_at: datetime | None = Field(default=None, index=True)
@@ -65,12 +67,13 @@ class SmartMeterMeasurementEntity(SQLModel, table=True):
             "entity_id",
             name="uq_smart_meter_measurement_entities_point_entity",
         ),
+        Index("ix_smart_meter_measurement_entities_point", "measurement_point_id"),
     )
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     measurement_point_id: UUID = Field(
         foreign_key="smart_meter_measurement_points.id",
-        index=True,
+        ondelete="CASCADE",
     )
     entity_id: str = Field(index=True, max_length=255)
     role: str = Field(max_length=30)

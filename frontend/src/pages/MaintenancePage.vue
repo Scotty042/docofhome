@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useDisplay } from 'vuetify'
 
 import { consumptionApi } from '../services/consumptionApi'
 import { paperlessApi } from '../services/paperlessApi'
@@ -10,6 +9,8 @@ import type { ConsumptionReadingReminder } from '../types/consumption'
 import type { PaperlessDocument } from '../types/paperless'
 import type {
   RecurrenceMode,
+  RecurrenceBasis,
+  RecurrenceUnit,
   WorkActivityKind,
   WorkHistory,
   WorkHistoryEntryWrite,
@@ -27,7 +28,6 @@ import type {
 
 const route = useRoute()
 const router = useRouter()
-const { smAndDown } = useDisplay()
 const items = ref<WorkItemRead[]>([])
 const subjects = ref<WorkSubjectRead[]>([])
 const readingReminders = ref<ConsumptionReadingReminder[]>([])
@@ -87,7 +87,8 @@ function emptyWorkForm() {
     recurrence_days: null as number | null,
     recurrence_mode: 'none' as RecurrenceMode,
     interval_value: 1 as number | null,
-    interval_unit: 'months' as 'days' | 'weeks' | 'months' | 'years',
+    interval_unit: 'months' as RecurrenceUnit,
+    recurrence_basis: 'completion' as RecurrenceBasis,
     calendar_months: 1 as number | null,
     calendar_day: null as number | null,
     calendar_month: null as number | null,
@@ -259,9 +260,10 @@ function startEdit(item: WorkItemRead) {
     subject_id: item.subject_id,
     due_at: toDateInput(item.due_at),
     recurrence_days: item.recurrence_days,
-    recurrence_mode: item.recurrence_mode,
-    interval_value: item.recurrence_mode === 'interval' ? item.recurrence_days : (item.calendar_months === 12 ? 1 : item.calendar_months),
-    interval_unit: (item.recurrence_mode === 'interval' ? 'days' : (item.calendar_months === 12 ? 'years' : 'months')) as 'days' | 'weeks' | 'months' | 'years',
+    recurrence_mode: item.recurrence_mode === 'none' ? 'none' : 'interval',
+    interval_value: item.recurrence_interval ?? (item.recurrence_mode === 'interval' ? item.recurrence_days : (item.calendar_months === 12 ? 1 : item.calendar_months)),
+    interval_unit: item.recurrence_unit ?? (item.recurrence_mode === 'interval' ? 'days' : (item.calendar_months === 12 ? 'years' : 'months')),
+    recurrence_basis: item.recurrence_basis ?? 'completion',
     calendar_months: item.calendar_months,
     calendar_day: item.calendar_day,
     calendar_month: item.calendar_month,
@@ -274,7 +276,7 @@ function startEdit(item: WorkItemRead) {
 async function save() {
   fieldErrors.value = {}
   if (!form.value.title.trim()) fieldErrors.value.title = 'Bitte eine Tätigkeit eingeben.'
-  if (form.value.item_type === 'maintenance' && form.value.recurrence_mode !== 'none' && !form.value.interval_value) fieldErrors.value.recurrence = 'Bitte ein Wiederholungsintervall eingeben.'
+  if (form.value.recurrence_mode !== 'none' && !form.value.interval_value) fieldErrors.value.recurrence = 'Bitte ein Wiederholungsintervall eingeben.'
   if (Object.keys(fieldErrors.value).length) return
   saving.value = true
   error.value = null
@@ -286,13 +288,16 @@ async function save() {
     target_type: editing.value?.target_type ?? null,
     target_id: editing.value?.target_id ?? null,
     subject_id: editing.value?.target_id ? null : form.value.subject_id,
-    due_at: dateToIso(form.value.due_at),
-    recurrence_days: form.value.item_type === 'maintenance' && form.value.recurrence_mode !== 'none' && ['days', 'weeks'].includes(form.value.interval_unit) ? (form.value.interval_value ?? 1) * (form.value.interval_unit === 'weeks' ? 7 : 1) : null,
-    recurrence_mode: form.value.item_type !== 'maintenance' ? 'none' : form.value.recurrence_mode === 'none' ? 'none' : ['months', 'years'].includes(form.value.interval_unit) ? 'calendar' : 'interval',
-    calendar_months: form.value.item_type === 'maintenance' && form.value.recurrence_mode !== 'none' && ['months', 'years'].includes(form.value.interval_unit) ? (form.value.interval_value ?? 1) * (form.value.interval_unit === 'years' ? 12 : 1) : null,
-    calendar_day: form.value.item_type === 'maintenance' && form.value.recurrence_mode !== 'none' && ['months', 'years'].includes(form.value.interval_unit) ? 1 : null,
-    calendar_month: null,
-    calendar_last_day: false,
+    due_at: editing.value && form.value.due_at === toDateInput(editing.value.due_at) ? editing.value.due_at : dateToIso(form.value.due_at),
+    recurrence_days: form.value.recurrence_mode !== 'none' && ['days', 'weeks'].includes(form.value.interval_unit) ? (form.value.interval_value ?? 1) * (form.value.interval_unit === 'weeks' ? 7 : 1) : null,
+    recurrence_mode: form.value.recurrence_mode === 'none' ? 'none' : ['months', 'years'].includes(form.value.interval_unit) ? 'calendar' : 'interval',
+    recurrence_interval: form.value.recurrence_mode === 'none' ? null : form.value.interval_value,
+    recurrence_unit: form.value.recurrence_mode === 'none' ? null : form.value.interval_unit,
+    recurrence_basis: form.value.recurrence_basis,
+    calendar_months: form.value.recurrence_mode !== 'none' && ['months', 'years'].includes(form.value.interval_unit) ? (form.value.interval_value ?? 1) * (form.value.interval_unit === 'years' ? 12 : 1) : null,
+    calendar_day: form.value.recurrence_mode !== 'none' && ['months', 'years'].includes(form.value.interval_unit) ? form.value.calendar_day ?? 1 : null,
+    calendar_month: form.value.recurrence_mode !== 'none' && ['months', 'years'].includes(form.value.interval_unit) ? form.value.calendar_month : null,
+    calendar_last_day: form.value.recurrence_mode !== 'none' && ['months', 'years'].includes(form.value.interval_unit) && form.value.calendar_last_day,
     priority: form.value.priority
   }
   try {
@@ -612,6 +617,17 @@ function typeLabel(type: WorkItemType): string {
   return type === 'maintenance' ? 'Wartung' : 'Aufgabe'
 }
 
+function recurrenceLabel(item: WorkItemRead): string | null {
+  if (!item.recurrence_interval || !item.recurrence_unit) return null
+  const singular = item.recurrence_interval === 1
+  const unit = {
+    days: singular ? 'Tag' : 'Tage', weeks: singular ? 'Woche' : 'Wochen',
+    months: singular ? 'Monat' : 'Monate', years: singular ? 'Jahr' : 'Jahre'
+  }[item.recurrence_unit]
+  const basis = item.recurrence_basis === 'scheduled' ? 'ab geplantem Termin' : 'ab Durchführung'
+  return `alle ${item.recurrence_interval} ${unit} · ${basis}`
+}
+
 function subjectTypeLabel(type: WorkSubjectType | null): string {
   if (!type) return 'Allgemein'
   return {
@@ -722,7 +738,7 @@ onMounted(() => void load())
             <div v-else-if="item.target_label"><router-link v-if="item.target_route" :to="item.target_route">{{ item.target_label }}</router-link><span v-else>{{ item.target_label }}</span></div>
             <div :class="item.overdue ? 'text-error font-weight-bold' : ''">
               {{ item.due_at ? `Nächster Termin: ${formatDate(item.due_at)}` : 'Noch keine Durchführung' }}
-              <span v-if="item.recurrence_days"> · alle {{ item.recurrence_days }} Tage</span>
+              <span v-if="recurrenceLabel(item)"> · {{ recurrenceLabel(item) }}</span>
             </div>
             <div v-if="item.history_count">Zuletzt durchgeführt: {{ formatDate(item.last_performed_at) }} · {{ item.history_count }} Historieneinträge</div>
             <div v-if="item.description" class="text-truncate">{{ item.description }}</div>
@@ -744,10 +760,10 @@ onMounted(() => void load())
       <v-card-text v-else class="text-medium-emphasis">Keine passenden Einträge vorhanden.</v-card-text>
     </v-card>
 
-    <v-dialog v-model="dialog" max-width="760">
-      <v-card :title="editing ? 'Eintrag bearbeiten' : 'Eintrag anlegen'" prepend-icon="mdi-format-list-checks">
+    <v-dialog v-model="dialog" width="calc(100vw - 24px)" max-width="720" scrollable>
+      <v-card class="compact-dialog-card" :title="editing ? 'Eintrag bearbeiten' : 'Eintrag anlegen'" prepend-icon="mdi-format-list-checks">
         <v-card-text>
-          <v-select v-model="form.item_type" :items="[{ title: 'Aufgabe', value: 'task' }, { title: 'Wartung / wiederkehrende Tätigkeit', value: 'maintenance' }]" label="Typ" />
+          <v-select v-model="form.item_type" :items="[{ title: 'Aufgabe / Termin', value: 'task' }, { title: 'Wartung', value: 'maintenance' }]" label="Typ" />
           <v-select v-model="form.activity_kind" :items="[
             { title: 'Allgemein', value: 'general' }, { title: 'Wartung', value: 'maintenance' },
             { title: 'Inspektion', value: 'inspection' }, { title: 'Reparatur', value: 'repair' },
@@ -761,19 +777,27 @@ onMounted(() => void load())
           <v-alert v-else type="info" variant="tonal" density="compact" class="mb-3">Dieser bestehende Eintrag bleibt mit {{ editing.target_label }} verknüpft.</v-alert>
           <v-textarea v-model="form.description" label="Beschreibung" rows="4" />
           <v-text-field v-model="form.due_at" label="Erster Termin (optional)" type="date" hint="Ohne Termin wird die nächste Fälligkeit nach der ersten Durchführung berechnet." persistent-hint />
-          <v-select v-if="form.item_type === 'maintenance'" v-model="form.recurrence_mode" :items="[{ title: 'Keine feste Wiederholung', value: 'none' }, { title: 'Wiederkehrend', value: 'interval' }]" label="Wiederholung" />
-          <v-row v-if="form.item_type === 'maintenance' && form.recurrence_mode !== 'none'">
+          <v-select v-model="form.recurrence_mode" :items="[{ title: 'Einmalig / keine feste Wiederholung', value: 'none' }, { title: 'Wiederkehrend', value: 'interval' }]" label="Wiederholung" />
+          <v-row v-if="form.recurrence_mode !== 'none'">
             <v-col cols="5"><v-text-field v-model.number="form.interval_value" type="number" min="1" max="3650" label="Alle" :error-messages="fieldErrors.recurrence" /></v-col>
             <v-col cols="7"><v-select v-model="form.interval_unit" :items="[{ title: 'Tage', value: 'days' }, { title: 'Wochen', value: 'weeks' }, { title: 'Monate', value: 'months' }, { title: 'Jahre', value: 'years' }]" label="Einheit" /></v-col>
           </v-row>
+          <v-select
+            v-if="form.recurrence_mode !== 'none'"
+            v-model="form.recurrence_basis"
+            :items="[{ title: 'Ab tatsächlicher Durchführung', value: 'completion' }, { title: 'Ab geplantem Termin', value: 'scheduled' }]"
+            label="Folgetermin berechnen"
+            hint="Ohne vorhandenen geplanten Termin wird das tatsächliche Durchführungsdatum verwendet."
+            persistent-hint
+          />
           <v-select v-model="form.priority" :items="[{ title: 'Niedrig', value: 'low' }, { title: 'Normal', value: 'normal' }, { title: 'Hoch', value: 'high' }]" label="Priorität" />
         </v-card-text>
         <v-card-actions><v-spacer /><v-btn @click="dialog = false">Abbrechen</v-btn><v-btn color="primary" :disabled="!form.title.trim()" :loading="saving" @click="save">Speichern</v-btn></v-card-actions>
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="subjectDialog" max-width="650">
-      <v-card :title="editingSubject ? 'Bezugsobjekt bearbeiten' : 'Bezugsobjekt anlegen'" prepend-icon="mdi-tag-outline">
+    <v-dialog v-model="subjectDialog" width="calc(100vw - 24px)" max-width="620" scrollable>
+      <v-card class="compact-dialog-card" :title="editingSubject ? 'Bezugsobjekt bearbeiten' : 'Bezugsobjekt anlegen'" prepend-icon="mdi-tag-outline">
         <v-card-text>
           <v-text-field v-model="subjectForm.name" label="Name" placeholder="z. B. Penny" autofocus />
           <v-select v-model="subjectForm.subject_type" :items="[{ title: 'Gerät', value: 'device' }, { title: 'Tier', value: 'animal' }, { title: 'Fahrzeug', value: 'vehicle' }, { title: 'Gebäude', value: 'building' }, { title: 'Raum', value: 'room' }, { title: 'Anlage / Installation', value: 'installation' }, { title: 'Allgemein', value: 'general' }, { title: 'Sonstiges', value: 'other' }]" label="Art" />
@@ -794,8 +818,8 @@ onMounted(() => void load())
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="completionDialog" max-width="680">
-      <v-card :title="`${completionItem?.title ?? 'Eintrag'} als durchgeführt markieren`" prepend-icon="mdi-check-circle-outline">
+    <v-dialog v-model="completionDialog" width="calc(100vw - 24px)" max-width="620" scrollable>
+      <v-card class="compact-dialog-card" :title="`${completionItem?.title ?? 'Eintrag'} als durchgeführt markieren`" prepend-icon="mdi-check-circle-outline">
         <v-card-text>
           <v-text-field v-model="completionForm.occurred_at" type="date" label="Durchgeführt am (leer = heute)" />
           <v-textarea v-model="completionForm.note" label="Notiz (optional)" rows="3" />
@@ -807,8 +831,8 @@ onMounted(() => void load())
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="historyDialog" max-width="980">
-      <v-card :title="`Historie · ${historyItem?.title ?? ''}`" prepend-icon="mdi-history">
+    <v-dialog v-model="historyDialog" width="calc(100vw - 24px)" max-width="860" scrollable>
+      <v-card class="compact-dialog-card" :title="`Historie · ${historyItem?.title ?? ''}`" prepend-icon="mdi-history">
         <template #append><v-btn v-if="historyItem && !historyItem.generated" size="small" color="primary" prepend-icon="mdi-plus" @click="startHistoryCreate">Vergangene Durchführung</v-btn></template>
         <v-progress-linear v-if="historyLoading" indeterminate />
         <v-card-text v-if="history">
@@ -861,8 +885,8 @@ onMounted(() => void load())
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="historyEntryDialog" max-width="680">
-      <v-card :title="editingHistoryEntry ? 'Historieneintrag bearbeiten' : 'Vergangene Durchführung hinzufügen'" prepend-icon="mdi-history">
+    <v-dialog v-model="historyEntryDialog" width="calc(100vw - 24px)" max-width="620" scrollable>
+      <v-card class="compact-dialog-card" :title="editingHistoryEntry ? 'Historieneintrag bearbeiten' : 'Vergangene Durchführung hinzufügen'" prepend-icon="mdi-history">
         <v-card-text>
           <v-text-field v-model="historyForm.occurred_at" type="date" label="Durchgeführt am" />
           <v-textarea v-model="historyForm.note" label="Notiz (optional)" rows="3" />
@@ -873,8 +897,8 @@ onMounted(() => void load())
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="subjectTimelineDialog" max-width="1050" scrollable :fullscreen="smAndDown">
-      <v-card class="timeline-dialog-card">
+    <v-dialog v-model="subjectTimelineDialog" width="calc(100vw - 24px)" max-width="900" scrollable>
+      <v-card class="compact-dialog-card timeline-dialog-card">
         <v-card-title class="timeline-dialog-header d-flex align-center ga-2">
           <v-icon icon="mdi-timeline-clock-outline" />
           <span class="text-truncate">Lebenslauf · {{ subjectTimeline?.subject.name ?? 'Bezugsobjekt' }}</span>
@@ -915,8 +939,8 @@ onMounted(() => void load())
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="paperlessDialog" max-width="900">
-      <v-card title="Paperless-Dokument verknüpfen" prepend-icon="mdi-file-link-outline">
+    <v-dialog v-model="paperlessDialog" width="calc(100vw - 24px)" max-width="820" scrollable>
+      <v-card class="compact-dialog-card" title="Paperless-Dokument verknüpfen" prepend-icon="mdi-file-link-outline">
         <v-card-text>
           <v-alert type="info" variant="tonal" density="compact" class="mb-4">DocOfHome speichert nur die Verknüpfung zum bestehenden Paperless-Dokument, keine PDF-Kopie.</v-alert>
           <div class="d-flex flex-column flex-sm-row ga-2 mb-4">
@@ -946,8 +970,8 @@ onMounted(() => void load())
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="attachmentDialog" max-width="620">
-      <v-card title="Anhang zur Durchführung" prepend-icon="mdi-paperclip">
+    <v-dialog v-model="attachmentDialog" width="calc(100vw - 24px)" max-width="560" scrollable>
+      <v-card class="compact-dialog-card" title="Anhang zur Durchführung" prepend-icon="mdi-paperclip">
         <v-card-text><v-file-input v-model="attachmentFiles" label="Datei oder Bild" show-size :rules="[(files) => !files || !files.length || files[0].size <= 20 * 1024 * 1024 || 'Maximal 20 MB']" /></v-card-text>
         <v-card-actions><v-spacer /><v-btn @click="attachmentDialog = false">Abbrechen</v-btn><v-btn color="primary" :disabled="!attachmentFiles.length" :loading="saving" @click="uploadAttachment">Hochladen</v-btn></v-card-actions>
       </v-card>
@@ -959,9 +983,10 @@ onMounted(() => void load())
 .maintenance-page { max-width: 1500px; }
 .metric { font-size: 2rem; font-weight: 700; }
 .history-summary { color: rgb(var(--v-theme-on-surface-variant)); font-size: .95rem; }
+.compact-dialog-card { max-height: min(820px, calc(100dvh - 40px)); }
+.compact-dialog-card > .v-card-text { overflow-y: auto; }
 .timeline-dialog-header { flex: 0 0 auto; border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); }
 @media (max-width: 960px) {
-  .timeline-dialog-card { height: 100%; }
   .timeline-dialog-header { position: sticky; top: 0; z-index: 2; background: rgb(var(--v-theme-surface)); }
 }
 </style>

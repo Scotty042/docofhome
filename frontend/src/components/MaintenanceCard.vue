@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 
 import { workItemsApi } from '../services/workItemsApi'
 import type { KnowledgeTargetType } from '../types/knowledge'
-import type { WorkItemRead, WorkItemType, WorkItemWrite, WorkPriority } from '../types/work'
+import type { RecurrenceBasis, RecurrenceUnit, WorkItemRead, WorkItemType, WorkItemWrite, WorkPriority } from '../types/work'
 
 const props = defineProps<{
   targetType: KnowledgeTargetType
@@ -22,7 +22,9 @@ const form = ref({
   title: '',
   description: '',
   due_at: '',
-  recurrence_days: null as number | null,
+  recurrence_interval: null as number | null,
+  recurrence_unit: 'months' as RecurrenceUnit,
+  recurrence_basis: 'completion' as RecurrenceBasis,
   priority: 'normal' as WorkPriority
 })
 
@@ -53,7 +55,9 @@ function startCreate() {
     title: '',
     description: '',
     due_at: '',
-    recurrence_days: null,
+    recurrence_interval: null,
+    recurrence_unit: 'months',
+    recurrence_basis: 'completion',
     priority: 'normal'
   }
   dialog.value = true
@@ -72,8 +76,11 @@ async function saveItem() {
     target_id: props.targetId,
     subject_id: null,
     due_at: toIso(form.value.due_at),
-    recurrence_days: form.value.item_type === 'maintenance' ? form.value.recurrence_days : null,
-    recurrence_mode: form.value.item_type === 'maintenance' && form.value.recurrence_days ? 'interval' : 'none',
+    recurrence_days: null,
+    recurrence_mode: form.value.recurrence_interval ? 'interval' : 'none',
+    recurrence_interval: form.value.recurrence_interval || null,
+    recurrence_unit: form.value.recurrence_interval ? form.value.recurrence_unit : null,
+    recurrence_basis: form.value.recurrence_basis,
     calendar_months: null,
     calendar_day: null,
     calendar_month: null,
@@ -109,6 +116,12 @@ function formatDue(item: WorkItemRead): string {
   return new Date(item.due_at).toLocaleString()
 }
 
+function repeatLabel(item: WorkItemRead): string {
+  if (!item.recurrence_interval || !item.recurrence_unit) return ''
+  const units = { days: 'Tage', weeks: 'Wochen', months: 'Monate', years: 'Jahre' }
+  return ` · alle ${item.recurrence_interval} ${units[item.recurrence_unit]}`
+}
+
 onMounted(() => void loadItems())
 watch(() => [props.targetType, props.targetId], () => void loadItems())
 </script>
@@ -137,7 +150,7 @@ watch(() => [props.targetType, props.targetId], () => void loadItems())
         <v-list-item-title>{{ item.title }}</v-list-item-title>
         <v-list-item-subtitle>
           <span :class="item.overdue ? 'text-error font-weight-bold' : ''">{{ formatDue(item) }}</span>
-          <span v-if="item.recurrence_days"> · alle {{ item.recurrence_days }} Tage</span>
+          <span>{{ repeatLabel(item) }}</span>
           <div v-if="item.history_count" class="text-medium-emphasis">
             Zuletzt durchgeführt: {{ item.last_performed_at ? new Date(item.last_performed_at).toLocaleDateString() : '–' }} · {{ item.history_count }} Einträge
           </div>
@@ -171,7 +184,7 @@ watch(() => [props.targetType, props.targetId], () => void loadItems())
     </v-card-text>
   </v-card>
 
-  <v-dialog v-model="dialog" max-width="680">
+  <v-dialog v-model="dialog" width="calc(100vw - 24px)" max-width="620" scrollable>
     <v-card title="Wartung oder Aufgabe anlegen" prepend-icon="mdi-format-list-checks">
       <v-card-text>
         <v-select
@@ -186,14 +199,17 @@ watch(() => [props.targetType, props.targetId], () => void loadItems())
         <v-textarea v-model="form.description" label="Beschreibung" rows="4" />
         <v-text-field v-model="form.due_at" label="Fällig am" type="datetime-local" />
         <v-text-field
-          v-if="form.item_type === 'maintenance'"
-          v-model.number="form.recurrence_days"
-          label="Wiederholung in Tagen"
+          v-model.number="form.recurrence_interval"
+          label="Wiederholungsintervall (leer = einmalig)"
           type="number"
           min="1"
           max="3650"
           clearable
         />
+        <template v-if="form.recurrence_interval">
+          <v-select v-model="form.recurrence_unit" :items="[{ title: 'Tage', value: 'days' }, { title: 'Wochen', value: 'weeks' }, { title: 'Monate', value: 'months' }, { title: 'Jahre', value: 'years' }]" label="Einheit" />
+          <v-select v-model="form.recurrence_basis" :items="[{ title: 'Ab tatsächlicher Durchführung', value: 'completion' }, { title: 'Ab geplantem Termin', value: 'scheduled' }]" label="Folgetermin berechnen" />
+        </template>
         <v-select
           v-model="form.priority"
           :items="[

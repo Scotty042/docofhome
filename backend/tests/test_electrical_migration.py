@@ -181,3 +181,29 @@ def test_electrical_migration_upgrades_a_fresh_database_without_drift(
 
     assert constraints is not None
     assert "ck_electrical_protective_devices_position_group" in constraints[0]
+
+
+def test_migration_rolls_back_schema_and_revision_on_foreign_key_violation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    config = migration_config()
+    command.upgrade(config, "0064")
+    # Deliberately inject corruption via an external SQLite connection to
+    # verify that migration cannot commit past an invalid relationship.
+    with sqlite3.connect(settings.database_path) as connection:
+        connection.execute("PRAGMA foreign_keys=OFF")
+        connection.execute("CREATE TABLE qa_orphan (asset_id CHAR(32) REFERENCES assets(id))")
+        connection.execute("INSERT INTO qa_orphan VALUES (?)", (uuid4().hex,))
+    with pytest.raises(RuntimeError, match="foreign-key violations"):
+        command.upgrade(config, "head")
+    with sqlite3.connect(settings.database_path) as connection:
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == ("0064",)
+        assert "recurrence_interval" not in {
+            item[1] for item in connection.execute("PRAGMA table_info(work_items)")
+        }
+        assert connection.execute("SELECT count(*) FROM qa_orphan").fetchone() == (1,)
+        connection.execute("DROP TABLE qa_orphan")
+    command.upgrade(config, "head")
+    with sqlite3.connect(settings.database_path) as connection:
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []

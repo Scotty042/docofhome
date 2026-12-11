@@ -7,6 +7,7 @@ from uuid import UUID
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.db.session import get_session
@@ -437,7 +438,7 @@ def test_meter_asset_can_be_placed_without_consumption_meter(
             "description": None,
         },
     )
-    meter_type = create(client, "asset-types", {"name": "Zähler"})
+    meter_type = create(client, "asset-types", {"name": "Zähler", "is_meter": True})
     meter_asset = create(
         client,
         "assets",
@@ -990,11 +991,11 @@ def test_phase_rail_contacts_every_fully_covered_din_device(
             "area_id": None,
             "row_number": 1,
             "start_position": 1,
-            "module_width": 4,
+            "module_width": 12,
             "phases": ["L1", "L2", "L3"],
             "rated_current_a": 63,
             "max_cross_section_mm2": None,
-            "outgoing_connections": 4,
+            "outgoing_connections": 12,
             "linked_rcd_device_id": None,
             "start_phase": "L1",
             "mounting_side": "above",
@@ -1578,17 +1579,17 @@ def test_structured_phase_rail_replaces_manual_feeds_and_contacts_all_din_device
             },
         ))
 
-    # Simulate a real upgraded database: the cabinet view still knows the
-    # effective 1-TE width through the asset type, while the legacy placement
-    # column itself is NULL. Automatic rail wiring must use the same inherited
-    # width as the UI and may not silently drop these visible breakers.
+    # The placement constraint has required a complete position since 0007.
+    # A partially NULL position is invalid, even when the type has a width.
+    # Verify rejection, then exercise automatic wiring with valid placements.
     with Session(engine) as session:
-        for breaker in breakers:
-            stored = session.get(ElectricalProtectiveDevice, UUID(breaker["id"]))
-            assert stored is not None
-            stored.module_width = None
-            session.add(stored)
-        session.commit()
+        stored = session.get(ElectricalProtectiveDevice, UUID(breakers[0]["id"]))
+        assert stored is not None
+        stored.module_width = None
+        session.add(stored)
+        with pytest.raises(IntegrityError, match="ck_electrical_protective_devices_position_group"):
+            session.commit()
+        session.rollback()
 
     relay_type = create(
         client, "asset-types", {"name": "Stromstoßschalter", "module_width": 1}
@@ -1631,6 +1632,14 @@ def test_structured_phase_rail_replaces_manual_feeds_and_contacts_all_din_device
             "notes": None,
         },
     )
+    endpoints = client.get("/api/v1/electrical/connection-endpoints", params={"page_size": 100})
+    assert endpoints.status_code == 200, endpoints.text
+    grid = next(item for item in endpoints.json()["items"] if item["kind"] == "grid_connection")
+    create(client, "electrical/connections", {
+        "source_kind": "grid_connection", "source_id": grid["id"],
+        "target_kind": "cabinet_component", "target_id": old_block["id"],
+        "connection_type": "wire", "phases": ["L1", "L2", "L3"],
+    })
     manual = create(
         client,
         "electrical/connections",
@@ -1699,7 +1708,7 @@ def test_structured_phase_rail_replaces_manual_feeds_and_contacts_all_din_device
 
     endpoint_page = client.get(
         "/api/v1/electrical/connection-endpoints",
-        params={"page": 1, "page_size": 200},
+        params={"page": 1, "page_size": 100},
     )
     assert endpoint_page.status_code == 200, endpoint_page.text
     relay_endpoint = next(
@@ -1801,7 +1810,7 @@ def test_phase_rail_can_link_to_rcd_din_asset(layout_client: tuple[TestClient, E
         "locations",
         {"name": "Cabinet FI", "location_type": "room", "parent_id": root["id"]},
     )
-    distribution_type = create(client, "asset-types", {"name": "Verteilung FI"})
+    distribution_type = create(client, "asset-types", {"name": "Elektrische Verteilung"})
     rcd_type = create(
         client,
         "asset-types",

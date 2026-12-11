@@ -131,7 +131,8 @@ def prepare_topology(client: TestClient) -> dict[str, dict[str, Any]]:
         },
     )
 
-    next_position = 1
+    # The phase distribution block occupies the first three modules.
+    next_position = 4
 
     def device(asset_record: dict[str, Any], device_type: str) -> dict[str, Any]:
         nonlocal next_position
@@ -371,7 +372,7 @@ def test_cabinet_component_accepts_multiple_feeds_and_preserves_phases(
             "component_type": "phase_distribution_block",
             "area_id": None,
             "row_number": 1,
-            "start_position": 5,
+            "start_position": 7,
             "module_width": 3,
             "phases": ["L1", "L2", "L3"],
             "rated_current_a": 125,
@@ -510,7 +511,7 @@ def test_phase_rail_phase_is_forced_when_wiring_a_protective_device(
     distribution_type = create(
         client,
         "asset-types",
-        {"name": "Electrical distribution"},
+        {"name": "Elektrische Verteilung"},
     )
     device_type = create(client, "asset-types", {"name": "Electrical device"})
 
@@ -632,10 +633,18 @@ def test_phase_rail_phase_is_forced_when_wiring_a_protective_device(
             connection_type="busbar",
         ),
     )
-    assert direct_response.status_code == 201, direct_response.text
-    direct_stored = direct_response.json()
+    assert direct_response.status_code == 422, direct_response.text
+    assert "automatisch erzeugt" in direct_response.text
+    connections = client.get("/api/v1/electrical/connections")
+    assert connections.status_code == 200, connections.text
+    direct_stored = next(
+        item for item in connections.json()
+        if item["source"]["id"] == rail_endpoint["id"]
+        and item["target"]["id"] == breaker_endpoint["id"]
+    )
     assert direct_stored["phases"] == ["L3"]
     assert direct_stored["effective_phases"] == ["L3"]
+    assert direct_stored["phase_locked"] is True
 
     response = client.post(
         "/api/v1/electrical/connections",
